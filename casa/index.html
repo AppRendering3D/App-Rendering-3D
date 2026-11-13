@@ -1674,19 +1674,36 @@ function calibApply() {
 /* ================= 3D ================= */
 const T = { ok: false, failed: false, dirty: true, raf: 0, items: new Map(), floors: [], mats: new Map(), floorMats: new Map(), imgs: new Map(), framed: false };
 const cam = { mode: 'orbit', target: null, theta: -.7, phi: .95, r: 1600, pos: null, yaw: 0, pitch: -.1, fov: 72 };
+/* luce "da stanza" per riflessi morbidi su legno, ceramica, acciaio e vetro (come RoomEnvironment di three.js) */
+function roomEnv(renderer) {
+  const sc = new THREE.Scene(), box = new THREE.BoxGeometry(), mats = [];
+  const room = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ side: THREE.BackSide, color: 0xf2efe9 })); mats.push(room.material);
+  room.position.set(-.757, 13.219, .717); room.scale.set(31.713, 28.305, 28.591); sc.add(room);
+  const pl = new THREE.PointLight(0xffffff, 5, 28, 2); pl.position.set(.418, 16.199, .3); sc.add(pl);
+  for (const [x, y, z, sx, sy, sz, k] of [[-16.116, 14.37, 8.208, .1, 2.428, 2.739, 50], [-16.109, 18.021, -8.207, .1, 2.425, 2.751, 50], [14.904, 12.198, -1.832, .15, 4.265, 6.331, 17], [-.462, 8.89, 14.52, 4.38, 5.441, .088, 43], [3.235, 11.486, -12.541, 2.5, 2, .1, 20], [0, 20, 0, 1, .1, 1, 100]]) {
+    const m = new THREE.MeshBasicMaterial(); m.color.setScalar(k); mats.push(m); const me = new THREE.Mesh(box, m); me.position.set(x, y, z); me.scale.set(sx, sy, sz); sc.add(me);
+  }
+  const pm = new THREE.PMREMGenerator(renderer), tex = pm.fromScene(sc, .04).texture;
+  pm.dispose(); box.dispose(); mats.forEach(m => m.dispose());
+  return tex;
+}
 function init3D() {
   if (T.ok) return true; if (T.failed) return false;
   if (typeof THREE === 'undefined') { T.failed = true; return false; }
   try {
     if (THREE.ColorManagement && 'legacyMode' in THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
     const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: false });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // telefoni con poca memoria: qualità un po' più leggera così non rallenta
+    T.low = (navigator.deviceMemory != null && navigator.deviceMemory <= 3) || (navigator.hardwareConcurrency != null && navigator.hardwareConcurrency <= 2);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, T.low ? 1.5 : 2));
     renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .82;
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     const scene = new THREE.Scene();
+    try { scene.environment = roomEnv(renderer); } catch (e) { /* senza riflessi si vede lo stesso */ }
     const camera = new THREE.PerspectiveCamera(50, 1, 5, 60000);
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xb9b3a8, .78); scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xfff3e3, .95); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0004; sun.shadow.normalBias = .8;
+    const hemi = new THREE.HemisphereLight(0xffffff, 0xb9b3a8, scene.environment ? .12 : .78); scene.add(hemi);
+    const sun = new THREE.DirectionalLight(0xfff3e3, scene.environment ? 1.7 : .95); sun.castShadow = true; const sm = T.low ? 1024 : 2048; sun.shadow.mapSize.set(sm, sm); sun.shadow.bias = -.0004; sun.shadow.normalBias = .8; sun.shadow.radius = 3;
     scene.add(sun); scene.add(sun.target);
     Object.assign(T, { ok: true, renderer, scene, camera, sun, hemi, ray: new THREE.Raycaster() });
     cam.target = new THREE.Vector3(); cam.pos = new THREE.Vector3(0, 160, 0);
@@ -1763,187 +1780,436 @@ function floorTex(kind) {
   }, 150, 150);
 }
 function floorMat(kind) {
-  if (!T.floorMats.has(kind)) { const tex = floorTex(kind); const m = new THREE.MeshStandardMaterial({ map: tex, roughness: kind === 'resina' ? .45 : .82 }); m.userData.shared = true; m.userData.tex = tex; T.floorMats.set(kind, m); }
+  if (!T.floorMats.has(kind)) { const tex = floorTex(kind); const m = new THREE.MeshStandardMaterial({ map: tex, roughness: kind === 'resina' ? .45 : .82, envMapIntensity: .5 }); m.userData.shared = true; m.userData.tex = tex; T.floorMats.set(kind, m); }
   return T.floorMats.get(kind);
 }
 function disposeGroup(g) {
   if (!g) return;
   g.traverse(o => {
-    if (o.geometry) o.geometry.dispose();
+    if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
     const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
     for (const m of ms) if (!m.userData.shared) { if (m.map && m.userData.ownMap) m.map.dispose(); m.dispose(); }
   });
 }
-function B(g, w, h, d, x, y, z, m, noShadow) {
-  const me = new THREE.Mesh(new THREE.BoxGeometry(Math.max(w, .2), Math.max(h, .2), Math.max(d, .2)), m);
+
+/* geometrie: spigoli arrotondati e coordinate delle trame in cm, così legno e tessuto hanno la stessa scala su ogni mobile */
+function cmUV(geo) {
+  const p = geo.attributes.position, n = geo.attributes.normal, uv = geo.attributes.uv; if (!uv || !n) return geo;
+  for (let i = 0; i < p.count; i++) {
+    const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
+    if (ay >= ax && ay >= az) uv.setXY(i, p.getX(i), p.getZ(i));
+    else if (ax >= az) uv.setXY(i, p.getZ(i), p.getY(i));
+    else uv.setXY(i, p.getX(i), p.getY(i));
+  }
+  uv.needsUpdate = true; return geo;
+}
+function rgeo(w, h, d, r, seg) {
+  w = Math.max(w, .2); h = Math.max(h, .2); d = Math.max(d, .2);
+  r = Math.max(0, Math.min(r || 0, w / 2 - .05, h / 2 - .05, d / 2 - .05));
+  if (r < .25 || T.low && r < 1.2) r = 0;
+  const k = [w, h, d, r, seg || 0].map(v => Math.round(v * 10)).join('|');
+  if (!T.geos) T.geos = new Map();
+  let geo = T.geos.get(k); if (geo) return geo;
+  if (!r) geo = new THREE.BoxGeometry(w, h, d);
+  else {
+    const n = (seg || (T.low ? 1 : 2)) * 2 + 1, hs = .5 / n, bx = w / 2 - r, by = h / 2 - r, bz = d / 2 - r, v = new THREE.Vector3();
+    geo = new THREE.BoxGeometry(1, 1, 1, n, n, n);
+    const p = geo.attributes.position, nr = geo.attributes.normal;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), sx = Math.sign(x), sy = Math.sign(y), sz = Math.sign(z);
+      v.set(x - sx * hs, y - sy * hs, z - sz * hs).normalize();
+      nr.setXYZ(i, v.x, v.y, v.z); p.setXYZ(i, bx * sx + v.x * r, by * sy + v.y * r, bz * sz + v.z * r);
+    }
+  }
+  cmUV(geo); geo.userData.shared = true;
+  if (T.geos.size > 600) T.geos.clear(); // le geometrie vecchie restano dei mobili già fatti, che le liberano quando spariscono
+  else T.geos.set(k, geo);
+  return geo;
+}
+function RB(g, w, h, d, x, y, z, m, r, noShadow, seg) {
+  const me = new THREE.Mesh(rgeo(w, h, d, r, seg), m);
   me.position.set(x, y, z); me.castShadow = !noShadow; me.receiveShadow = true; g.add(me); return me;
 }
+function B(g, w, h, d, x, y, z, m, noShadow) { return RB(g, w, h, d, x, y, z, m, 0, noShadow); }
 function C(g, rt, rb, h, x, y, z, m, seg) {
   const me = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, Math.max(h, .2), seg || 28), m);
   me.position.set(x, y, z); me.castShadow = true; me.receiveShadow = true; g.add(me); return me;
 }
 
+/* materiali dei mobili: legno con venature, laccato, tessuto, ceramica, acciaio */
+function hsl(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return [0, 0, .5];
+  const n = parseInt(m[1], 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  if (!d) return [0, 0, l];
+  const s = d / (1 - Math.abs(2 * l - 1)); let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; if (h < 0) h += 360;
+  return [h, s, l];
+}
+const isWoody = c => { const [h, s, l] = hsl(c); return h >= 14 && h <= 48 && s >= .2 && l >= .18 && l <= .78; };
+function furnTex(kind) {
+  if (!T.ftex) T.ftex = new Map();
+  if (T.ftex.has(kind)) return T.ftex.get(kind);
+  const rnd = rng(hash(kind)); let t;
+  if (kind === 'venatura') {
+    // venature chiare su fondo quasi bianco: il colore del mobile le tinge
+    t = canvasTex(1024, 256, (g, w, h) => {
+      g.fillStyle = '#ECECEC'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 90; i++) {
+        const y0 = rnd() * h, a = .04 + rnd() * .1, amp = 2 + rnd() * 6, ph = rnd() * 6, f = 1 + rnd() * 3;
+        g.strokeStyle = rnd() < .5 ? `rgba(70,50,30,${a})` : `rgba(255,255,255,${a * 1.6})`; g.lineWidth = .6 + rnd() * 2.4; g.beginPath();
+        for (let x = 0; x <= w; x += 16) { const y = y0 + Math.sin(x / w * Math.PI * 2 * f + ph) * amp; x ? g.lineTo(x, y) : g.moveTo(x, y); }
+        g.stroke();
+      }
+      for (let i = 0; i < 2; i++) { const x = rnd() * w, y = rnd() * h; for (let r = 14; r > 2; r -= 3) { g.strokeStyle = 'rgba(70,45,25,.12)'; g.beginPath(); g.ellipse(x, y, r * 2.2, r * .7, 0, 0, Math.PI * 2); g.stroke(); } }
+    }, 120, 30);
+    t.repeat.set(1 / 120, 1 / 30);
+  } else if (kind === 'tessuto') {
+    t = canvasTex(256, 256, (g, w, h) => {
+      g.fillStyle = '#EAEAEA'; g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 2) { g.fillStyle = `rgba(0,0,0,${.03 + rnd() * .05})`; g.fillRect(0, y, w, 1); }
+      for (let x = 0; x < w; x += 2) { g.fillStyle = `rgba(255,255,255,${.04 + rnd() * .06})`; g.fillRect(x, 0, 1, h); }
+      for (let i = 0; i < 2500; i++) { g.fillStyle = `rgba(${rnd() < .5 ? '0,0,0' : '255,255,255'},${rnd() * .06})`; g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1); }
+    }, 8, 8);
+    t.repeat.set(1 / 8, 1 / 8);
+  } else if (kind === 'pietra') {
+    t = canvasTex(512, 512, (g, w, h) => {
+      g.fillStyle = '#E2E2E2'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(${rnd() < .5 ? '0,0,0' : '255,255,255'},${rnd() * .12})`; g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2); }
+    }, 60, 60);
+    t.repeat.set(1 / 60, 1 / 60);
+  }
+  T.ftex.set(kind, t); return t;
+}
+function kmat(key, make) {
+  let m = T.mats.get(key); if (!m) { m = make(); m.userData.shared = true; T.mats.set(key, m); } return m;
+}
+// legno se il colore è un legno, altrimenti laccato satinato
+function wood(c, rough) {
+  if (!isWoody(c)) return lacq(c);
+  return kmat('legno|' + c + '|' + rough, () => new THREE.MeshStandardMaterial({ color: shade(c, .03), map: furnTex('venatura'), roughness: rough == null ? .55 : rough, metalness: 0 }));
+}
+const lacq = c => mat(c, .42, 0, { envMapIntensity: .8 });
+function fabric(c) {
+  return kmat('tessuto|' + c, () => { const t = furnTex('tessuto'); return new THREE.MeshStandardMaterial({ color: shade(c, .02), map: t, bumpMap: T.low ? null : t, bumpScale: .35, roughness: .97, metalness: 0, envMapIntensity: .55 }); });
+}
+const stone = c => kmat('pietra|' + c, () => new THREE.MeshStandardMaterial({ color: c, map: furnTex('pietra'), roughness: .32, metalness: 0 }));
+const chrome = () => mat('#D7DBDE', .16, 1);
+const steel = () => mat('#B9BEC1', .32, .9);
+const ceramic = c => mat(c || '#F6F6F4', .1, 0, { envMapIntensity: 1.1 });
+const blackGlass = () => mat('#0E0F11', .08, .2);
+const darkMetal = () => mat('#2E2C2A', .45, .6);
+
+/* pezzi ricorrenti */
+// gamba affusolata (cilindro) o squadrata
+function leg(g, x, z, h, m, top, round) {
+  if (round !== false) return C(g, top || 2, (top || 2) * .7, h, x, h / 2, z, m, 16);
+  return RB(g, top || 4, h, top || 4, x, h / 2, z, m, .6);
+}
+// maniglia a barretta con i due distanziali
+function handleBar(g, x, y, z, len, vertical) {
+  const m = chrome(), g2 = new THREE.Group(); g2.position.set(x, y, z); g.add(g2);
+  if (vertical) { RB(g2, 1.2, len, 1.2, 0, 0, 2.2, m, .5, true); RB(g2, .8, .8, 2, 0, len / 2 - 2, 1, m, 0, true); RB(g2, .8, .8, 2, 0, -len / 2 + 2, 1, m, 0, true); }
+  else { RB(g2, len, 1.2, 1.2, 0, 0, 2.2, m, .5, true); RB(g2, .8, .8, 2, len / 2 - 2, 0, 1, m, 0, true); RB(g2, .8, .8, 2, -len / 2 + 2, 0, 1, m, 0, true); }
+  return g2;
+}
+// ante o cassetti su un fronte (verso +z), con fessure fra un pannello e l'altro
+function fronts(g, x0, x1, y0, y1, zf, m, o) {
+  o = o || {}; const cols = Math.max(1, o.cols || 1), rows = Math.max(1, o.rows || 1), gap = .5, cw = (x1 - x0) / cols, rh = (y1 - y0) / rows;
+  for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+    const cx = x0 + cw * (i + .5), cy = y0 + rh * (j + .5);
+    RB(g, cw - gap, rh - gap, 1.8, cx, cy, zf + .9, m, .4, true);
+    if (o.handles === false) continue;
+    if (rows > 1 || o.drawer) handleBar(g, cx, cy + rh * .22, zf + 1.8, Math.min(cw * .45, 20), false);
+    else { const side = cols === 1 ? (o.right ? 1 : -1) : (i % 2 ? -1 : 1); handleBar(g, cx + side * (cw / 2 - 4), o.hy != null ? o.hy : cy, zf + 1.8, Math.min(rh * .3, o.hlen || 26), true); }
+  }
+}
+function cushion(g, w, h, d, x, y, z, m, tilt, rf) {
+  const me = RB(g, w, h, d, x, y, z, m, Math.min(h, d, w) * (rf || .42), false, 3);
+  if (tilt) me.rotation.x = tilt; return me;
+}
+
 /* costruttori dei mobili: origine al centro sul pavimento, fronte verso +z */
-function sofaParts(g, x0, x1, z0, z1, h, c, armL, armR, backZ) {
-  const fab = mat(c, .95), base = mat(shade(c, -.16), .95), w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, bk = Math.min(22, d * .25), ar = 18;
-  B(g, w, 26, d, cx, 6 + 13, cz, base);
-  for (const [fx, fz] of [[x0 + 6, z0 + 6], [x1 - 6, z0 + 6], [x0 + 6, z1 - 6], [x1 - 6, z1 - 6]]) B(g, 4, 6, 4, fx, 3, fz, mat('#3B3632', .6));
-  if (backZ) B(g, w, h - 6, bk, cx, 6 + (h - 6) / 2, z0 + bk / 2, fab);
-  if (armL) B(g, ar, 58, d, x0 + ar / 2, 6 + 29, cz, fab);
-  if (armR) B(g, ar, 58, d, x1 - ar / 2, 6 + 29, cz, fab);
+function sofaParts(g, x0, x1, z0, z1, h, c, armL, armR, backZ, pillows) {
+  const fab = fabric(c), fab2 = fabric(shade(c, -.06)), w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, bk = Math.min(20, d * .24), ar = 17, lg = 9;
+  RB(g, w - 2, 22, d - 2, cx, lg + 11, cz, fab2, 3);
+  for (const [fx, fz] of [[x0 + 7, z0 + 7], [x1 - 7, z0 + 7], [x0 + 7, z1 - 7], [x1 - 7, z1 - 7]]) leg(g, fx, fz, lg, darkMetal(), 1.6);
+  if (backZ) RB(g, w, h - lg, bk, cx, lg + (h - lg) / 2, z0 + bk / 2, fab, 6);
+  if (armL) RB(g, ar, 62 - lg, d, x0 + ar / 2, lg + (62 - lg) / 2, cz, fab, 7);
+  if (armR) RB(g, ar, 62 - lg, d, x1 - ar / 2, lg + (62 - lg) / 2, cz, fab, 7);
   const sx0 = x0 + (armL ? ar : 0), sx1 = x1 - (armR ? ar : 0), inner = sx1 - sx0, n = inner >= 170 ? 3 : inner >= 110 ? 2 : 1, cw = inner / n;
-  const sz0 = z0 + (backZ ? bk : 0);
+  const sz0 = z0 + (backZ ? bk : 0), seatTop = lg + 22 + 14;
   for (let i = 0; i < n; i++) {
-    B(g, cw - 2, 13, z1 - sz0 - 3, sx0 + cw * (i + .5), 32 + 6.5, (sz0 + z1) / 2 + 1, fab);
-    if (backZ && h > 70) B(g, cw - 3, (h - 46) * .9, 14, sx0 + cw * (i + .5), 45 + (h - 46) * .45, sz0 + 7, mat(shade(c, .06), .95));
+    cushion(g, cw - 1.5, 15, z1 - sz0 - 2, sx0 + cw * (i + .5), lg + 22 + 7, (sz0 + z1) / 2 + 1, fab);
+    if (backZ && h > 70) { const bh = (h - seatTop) * .95; cushion(g, cw - 2.5, bh, 16, sx0 + cw * (i + .5), seatTop + bh / 2 - 1, sz0 + 8, fabric(shade(c, .05)), -.12); }
+  }
+  if (pillows && backZ && inner >= 120) {
+    const pm = fabric(shade(c, -.28)), pm2 = fabric(shade(c, .35));
+    [[sx0 + 22, pm, .25], [sx1 - 22, pm2, -.25]].forEach(([px, m, rz]) => { const p = cushion(g, 40, 38, 12, px, seatTop + 18, sz0 + 18, m, -.28); p.rotation.z = rz * .4; });
   }
 }
 const BUILD = {
-  divano3(g, it) { sofaParts(g, -it.w / 2, it.w / 2, -it.d / 2, it.d / 2, it.h, it.c, true, true, true); },
+  divano3(g, it) { sofaParts(g, -it.w / 2, it.w / 2, -it.d / 2, it.d / 2, it.h, it.c, true, true, true, it.t !== 'poltrona'); },
   divano2(g, it) { BUILD.divano3(g, it); },
   poltrona(g, it) { BUILD.divano3(g, it); },
   angolare(g, it) {
     const w = it.w, d = it.d, a = Math.min(it.arm || 95, w - 10, d - 10), hw = w / 2, hd = d / 2;
-    sofaParts(g, -hw + a, hw, -hd, -hd + a, it.h, it.c, false, true, true);
+    sofaParts(g, -hw + a, hw, -hd, -hd + a, it.h, it.c, false, true, true, true);
     // penisola laterale con schienale sul lato sinistro
-    const fab = mat(it.c, .95), base = mat(shade(it.c, -.16), .95), bk = 22;
-    B(g, a, 26, d, -hw + a / 2, 19, 0, base);
-    B(g, bk, it.h - 6, d, -hw + bk / 2, 6 + (it.h - 6) / 2, 0, fab);
-    B(g, a, 58, 18, -hw + a / 2, 35, hd - 9, fab);
-    B(g, a - bk - 3, 13, d - bk - 21, -hw + bk + (a - bk) / 2, 38.5, (-hd + bk + hd - 18) / 2, fab);
-    B(g, 14, (it.h - 46) * .9, d - bk - 20, -hw + bk + 7, 45 + (it.h - 46) * .45, (-hd + bk + hd - 18) / 2, mat(shade(it.c, .06), .95));
-    B(g, a, it.h - 6, bk, -hw + a / 2, 6 + (it.h - 6) / 2, -hd + bk / 2, fab);
+    const fab = fabric(it.c), fab2 = fabric(shade(it.c, -.06)), bk = 20, lg = 9;
+    RB(g, a - 2, 22, d - 2, -hw + a / 2, lg + 11, 0, fab2, 3);
+    for (const fz of [hd - 7, -hd + 7]) leg(g, -hw + 7, fz, lg, darkMetal(), 1.6);
+    leg(g, -hw + a - 7, hd - 7, lg, darkMetal(), 1.6);
+    RB(g, bk, it.h - lg, d, -hw + bk / 2, lg + (it.h - lg) / 2, 0, fab, 6);
+    RB(g, a, 62 - lg, 17, -hw + a / 2, lg + (62 - lg) / 2, hd - 8.5, fab, 7);
+    cushion(g, a - bk - 2, 15, d - bk - 19, -hw + bk + (a - bk) / 2, lg + 29, (-hd + bk + hd - 17) / 2, fab);
+    const seatTop = lg + 36, bh = (it.h - seatTop) * .95;
+    const bc = cushion(g, 16, bh, d - bk - 20, -hw + bk + 8, seatTop + bh / 2 - 1, (-hd + bk + hd - 17) / 2, fabric(shade(it.c, .05))); bc.rotation.z = .12;
+    RB(g, a, it.h - lg, bk, -hw + a / 2, lg + (it.h - lg) / 2, -hd + bk / 2, fab, 6);
   },
   letto(g, it) {
-    const w = it.w, d = it.d, hd = d / 2, frame = mat(it.cs || shade(it.c, -.28), .85);
-    B(g, w, 28, d - 8, 0, 18, 4, frame);
-    for (const [fx, fz] of [[-w / 2 + 6, -hd + 14], [w / 2 - 6, -hd + 14], [-w / 2 + 6, hd - 6], [w / 2 - 6, hd - 6]]) B(g, 5, 4, 5, fx, 2, fz, mat('#3B3632', .6));
-    B(g, w, Math.max(it.h, 50), 8, 0, Math.max(it.h, 50) / 2, -hd + 4, frame);
-    B(g, w - 8, 20, d - 16, 0, 42, 4, mat('#F3F1EB', .95));
-    const n = w >= 140 ? 2 : 1, pw = (w - 20) / n;
-    for (let i = 0; i < n; i++) B(g, pw - 6, 12, 36, -w / 2 + 10 + pw * (i + .5), 58, -hd + 30, mat('#FAF9F5', .95));
-    B(g, w - 4, 5, (d - 16) * .66, 0, 54, hd - 4 - (d - 16) * .33, mat(it.c, .95));
+    const w = it.w, d = it.d, hd = d / 2, fc = it.cs || shade(it.c, -.28), frame = isWoody(fc) ? wood(fc) : fabric(fc), lg = 8;
+    RB(g, w, 24, d - 8, 0, lg + 12, 4, frame, 2.5);
+    for (const [fx, fz] of [[-w / 2 + 7, -hd + 14], [w / 2 - 7, -hd + 14], [-w / 2 + 7, hd - 7], [w / 2 - 7, hd - 7]]) leg(g, fx, fz, lg, darkMetal(), 1.8);
+    // testata imbottita a pannelli
+    const th = Math.max(it.h, 50), np = w >= 140 ? 3 : 2, pw = w / np;
+    RB(g, w, th, 6, 0, th / 2, -hd + 3, frame, 2);
+    for (let i = 0; i < np; i++) cushion(g, pw - 2, th - 40, 6, -w / 2 + pw * (i + .5), 40 + (th - 40) / 2 - 3, -hd + 7, isWoody(fc) ? fabric(shade(fc, .25)) : frame);
+    // materasso, lenzuolo, piumone con il risvolto, cuscini
+    const mz = 4 + 4, md = d - 18;
+    RB(g, w - 8, 20, md, 0, lg + 24 + 10, mz, fabric('#F2F0EA'), 5, false, 2);
+    const top = lg + 24 + 20, cd = md * .68, cz = mz + md / 2 - cd / 2;
+    RB(g, w - 2, 7, cd + 2, 0, top + 1.5, cz + 1, fabric(it.c), 3.4, false, 2);
+    for (const sx of [-1, 1]) RB(g, 3, 20, cd + 2, sx * (w / 2 - 1.5), top - 6, cz + 1, fabric(it.c), 1.4); // il piumone scende sui fianchi
+    RB(g, w - 2, 20, 3, 0, top - 6, cz + cd / 2 + 1.5, fabric(it.c), 1.4);
+    RB(g, w - 1, 9, 22, 0, top + 2.5, cz - cd / 2 + 11, fabric(shade(it.c, -.08)), 4.4, false, 2);
+    RB(g, w - 4, 2.5, 12, 0, top + 6.2, cz - cd / 2 - 3, fabric('#F7F6F2'), 1.2);
+    // plaid ai piedi del letto
+    const pc = fabric(shade(it.c, -.32)), pz = mz + md / 2 - 22;
+    RB(g, w + 2, 2.5, 40, 0, top + 6, pz, pc, 1.2); for (const sx of [-1, 1]) RB(g, 2.5, 16, 40, sx * (w / 2 + .5), top - 1.5, pz, pc, 1.2);
+    const n = w >= 140 ? 2 : 1, pw2 = (w - 22) / n;
+    for (let i = 0; i < n; i++) cushion(g, pw2 - 6, 13, 38, -w / 2 + 11 + pw2 * (i + .5), top + 7, -hd + 32, fabric('#FBFAF7'), -.35, .3);
   },
   tavolo(g, it) {
-    const lm = mat(shade(it.c, -.12), .55);
-    B(g, it.w, 4, it.d, 0, it.h - 2, 0, mat(it.c, .55));
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(g, 6, it.h - 4, 6, sx * (it.w / 2 - 7), (it.h - 4) / 2, sz * (it.d / 2 - 7), lm);
+    const top = wood(it.c), lm = wood(shade(it.c, -.12)), th = it.h < 50 ? 3 : 4, ins = Math.min(9, it.w * .08, it.d * .12);
+    RB(g, it.w, th, it.d, 0, it.h - th / 2, 0, top, 1.2);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) RB(g, 5, it.h - th, 5, sx * (it.w / 2 - ins), (it.h - th) / 2, sz * (it.d / 2 - ins), lm, .8);
+    if (it.h >= 50) { RB(g, it.w - 2 * ins, 8, 2, 0, it.h - th - 4, it.d / 2 - ins, lm, .4); RB(g, it.w - 2 * ins, 8, 2, 0, it.h - th - 4, -it.d / 2 + ins, lm, .4); RB(g, 2, 8, it.d - 2 * ins, it.w / 2 - ins, it.h - th - 4, 0, lm, .4); RB(g, 2, 8, it.d - 2 * ins, -it.w / 2 + ins, it.h - th - 4, 0, lm, .4); }
   },
-  tavolino(g, it) { BUILD.tavolo(g, it); },
+  tavolino(g, it) {
+    const top = wood(it.c), lm = darkMetal();
+    RB(g, it.w, 3.5, it.d, 0, it.h - 1.75, 0, top, 1.5);
+    RB(g, it.w - 10, 2, it.d - 10, 0, 12, 0, wood(shade(it.c, -.1)), .8);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) leg(g, sx * (it.w / 2 - 5), sz * (it.d / 2 - 5), it.h - 3.5, lm, 1.4);
+  },
   scrivania(g, it) {
-    const m = mat(it.c, .55);
-    B(g, it.w, 3, it.d, 0, it.h - 1.5, 0, m);
-    B(g, 3, it.h - 3, it.d - 4, -it.w / 2 + 1.5, (it.h - 3) / 2, 0, m); B(g, 3, it.h - 3, it.d - 4, it.w / 2 - 1.5, (it.h - 3) / 2, 0, m);
+    const m = wood(it.c), w = it.w, d = it.d, h = it.h;
+    RB(g, w, 3, d, 0, h - 1.5, 0, m, .8);
+    RB(g, 3, h - 3, d - 4, -w / 2 + 1.5, (h - 3) / 2, 0, m, .5); RB(g, 3, h - 3, d - 4, w / 2 - 1.5, (h - 3) / 2, 0, m, .5);
+    RB(g, w - 6, 30, 1.8, 0, h - 20, -d / 2 + 4, m, .3);
+    if (w >= 100) { const cw = 40, cx = w / 2 - 3 - cw / 2; RB(g, cw, h - 15, d - 6, cx, 12 + (h - 15) / 2, -1, m, .5); fronts(g, cx - cw / 2, cx + cw / 2, 12, h - 3.5, d / 2 - 4, m, { rows: 3 }); }
   },
   tavolotondo(g, it) {
-    const r = Math.min(it.w, it.d) / 2, m = mat(it.c, .55);
-    C(g, r, r, 4, 0, it.h - 2, 0, m, 48); C(g, 5, 6, it.h - 6, 0, (it.h - 4) / 2, 0, mat(shade(it.c, -.2), .5)); C(g, 24, 26, 3, 0, 1.5, 0, mat(shade(it.c, -.2), .5));
+    const r = Math.min(it.w, it.d) / 2, m = wood(it.c), dm = wood(shade(it.c, -.2));
+    C(g, r, r - .6, 4, 0, it.h - 2, 0, m, 64); C(g, 4.5, 5.5, it.h - 6, 0, (it.h - 4) / 2, 0, dm, 24); C(g, 24, 26, 3, 0, 1.5, 0, dm, 40); C(g, 12, 6, 6, 0, it.h - 7, 0, dm, 24);
   },
   sedia(g, it) {
-    const m = mat(it.c, .6), w = it.w, d = it.d;
-    B(g, w, 5, d - 4, 0, 45, 2, m);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(g, 3, 43, 3, sx * (w / 2 - 3), 21.5, sz * (d / 2 - 4), m);
-    B(g, w, Math.max(it.h - 50, 10), 3, 0, 50 + Math.max(it.h - 50, 10) / 2, -d / 2 + 2, m);
+    const m = wood(it.c), w = it.w, d = it.d, sy = 45, seat = fabric(shade(it.c, .12));
+    RB(g, w, 3, d - 4, 0, sy - 1.5, 2, m, 1);
+    cushion(g, w - 3, 4, d - 8, 0, sy + 1.6, 2.5, seat);
+    for (const sx of [-1, 1]) { leg(g, sx * (w / 2 - 3), d / 2 - 4, sy - 3, m, 1.7); RB(g, 3, it.h - 1, 3, sx * (w / 2 - 3), (it.h - 1) / 2, -d / 2 + 2, m, 1); }
+    const bh = Math.max(it.h - sy - 18, 10); const back = RB(g, w - 2, bh, 2.5, 0, it.h - bh / 2 - 2, -d / 2 + 2.5, m, 1); back.rotation.x = -.06;
   },
   armadio(g, it) {
-    const w = it.w, d = it.d, h = it.h, m = mat(it.c, .45), line = mat(shade(it.c, -.35), .6), metal = mat('#9AA0A3', .35, .6);
-    B(g, w, h - 8, d, 0, 8 + (h - 8) / 2, 0, m); B(g, w - 4, 8, d - 4, 0, 4, -2, mat(shade(it.c, -.3), .8));
+    const w = it.w, d = it.d, h = it.h, m = wood(it.c), body = wood(shade(it.c, -.04)), pl = 8;
+    RB(g, w, h - pl, d - 2, 0, pl + (h - pl) / 2, -1, body, .6);
+    RB(g, w - 4, pl, d - 6, 0, pl / 2, -3, mat(shade(it.c, -.35), .8));
     const n = Math.max(1, Math.round(w / 50));
-    for (let i = 1; i < n; i++) B(g, .7, h - 12, .6, -w / 2 + w * i / n, 8 + (h - 8) / 2, d / 2 + .3, line, true);
-    for (let i = 0; i < n; i++) { const x = -w / 2 + w * (i + .5) / n + (i % 2 ? -1 : 1) * (w / n / 2 - 5); B(g, 1.5, 28, 2, x, 8 + (h - 8) * .5, d / 2 + 1, metal, true); }
+    fronts(g, -w / 2, w / 2, pl, h, d / 2 - 2, m, { cols: n, hy: pl + (h - pl) * .5, hlen: 34 });
   },
   comodino(g, it) { drawers(g, it, 2); },
   cassettiera(g, it) { drawers(g, it, 4); },
   pensile(g, it) {
-    const m = mat(it.c, .45); B(g, it.w, it.h, it.d, 0, it.h / 2, 0, m);
-    const n = Math.max(1, Math.round(it.w / 50)); for (let i = 1; i < n; i++) B(g, .6, it.h - 4, .6, -it.w / 2 + it.w * i / n, it.h / 2, it.d / 2 + .3, mat(shade(it.c, -.35), .6), true);
+    const m = wood(it.c); RB(g, it.w, it.h, it.d - 2, 0, it.h / 2, -1, wood(shade(it.c, -.04)), .5);
+    fronts(g, -it.w / 2, it.w / 2, 0, it.h, it.d / 2 - 2, m, { cols: Math.max(1, Math.round(it.w / 50)), hy: 7, hlen: 12 });
   },
   libreria(g, it) {
-    const w = it.w, d = it.d, h = it.h, m = mat(it.c, .5), rnd = rng(hash(it.id));
-    B(g, 2.5, h, d, -w / 2 + 1.25, h / 2, 0, m); B(g, 2.5, h, d, w / 2 - 1.25, h / 2, 0, m); B(g, w, 1, d, 0, h - .5, 0, m); B(g, w - 5, 6, d, 0, 3, 0, m);
-    B(g, w - 5, h - 7, 1, 0, h / 2 + 2.5, -d / 2 + .5, mat(shade(it.c, -.12), .6));
-    const books = ['#7A5C48', '#3F5A6B', '#9A8C6F', '#6E3B33', '#4F6050', '#C9B99A', '#2E3A45'];
+    const w = it.w, d = it.d, h = it.h, m = wood(it.c), rnd = rng(hash(it.id));
+    RB(g, 2.5, h, d, -w / 2 + 1.25, h / 2, 0, m, .4); RB(g, 2.5, h, d, w / 2 - 1.25, h / 2, 0, m, .4); RB(g, w, 2.5, d, 0, h - 1.25, 0, m, .4); RB(g, w - 5, 6, d, 0, 3, 0, m, .3);
+    B(g, w - 5, h - 7, 1, 0, h / 2 + 2.5, -d / 2 + .5, wood(shade(it.c, -.12)));
+    const books = ['#7A5C48', '#3F5A6B', '#9A8C6F', '#6E3B33', '#4F6050', '#C9B99A', '#2E3A45', '#B4553F', '#E2DCCD'];
     for (let y = 6; y + 36 < h; y += 37) {
-      B(g, w - 5, 2, d, 0, y + 37, 0, m);
-      let x = -w / 2 + 4; while (x < w / 2 - 14) { const bw = 6 + rnd() * 14, bh = 20 + rnd() * 10; if (rnd() < .78) B(g, bw - .6, bh, d * .72, x + bw / 2, y + bh / 2, 0, mat(books[Math.floor(rnd() * books.length)], .9)); x += bw + (rnd() < .2 ? 8 : 0); }
+      RB(g, w - 5, 2, d, 0, y + 37, 0, m, .3);
+      let x = -w / 2 + 4;
+      while (x < w / 2 - 14) {
+        const bw = 2.5 + rnd() * 4.5, bh = 19 + rnd() * 11, bd = d * (.6 + rnd() * .2), r = rnd();
+        if (r < .07 && x < w / 2 - 30) { // pila di libri sdraiati
+          let yy = y; for (let k = 0; k < 3; k++) { const ph = 3 + rnd() * 2; RB(g, 20 + rnd() * 5, ph, bd, x + 12, yy + ph / 2, 0, mat(books[Math.floor(rnd() * books.length)], .8), .3); yy += ph; }
+          x += 28; continue;
+        }
+        if (r < .14) { x += 6 + rnd() * 10; continue; }
+        const bk = RB(g, bw - .3, bh, bd, x + bw / 2, y + bh / 2, -d / 2 + 1 + bd / 2, mat(books[Math.floor(rnd() * books.length)], .75), .3);
+        if (rnd() < .05) { bk.rotation.z = -.18; bk.position.x += 2; x += 3; }
+        x += bw;
+      }
     }
   },
   mobiletv(g, it) {
-    const w = it.w, d = it.d, h = it.h, m = mat(it.c, .55);
-    B(g, w, h - 6, d, 0, 6 + (h - 6) / 2, 0, m); B(g, w - 6, 6, d - 6, 0, 3, -2, mat(shade(it.c, -.3), .8));
-    const n = Math.max(1, Math.round(w / 60)); for (let i = 1; i < n; i++) B(g, .6, h - 10, .6, -w / 2 + w * i / n, 6 + (h - 6) / 2, d / 2 + .3, mat(shade(it.c, -.35), .6), true);
-    const tw = Math.min(w * .75, 145), th = tw * .5625 + 3;
-    B(g, 26, 2, 18, 0, h + 1, -d / 2 + 14, mat('#222428', .4, .3)); B(g, 4, 12, 4, 0, h + 7, -d / 2 + 12, mat('#222428', .4, .3));
-    B(g, tw, th, 3, 0, h + 12 + th / 2, -d / 2 + 12, mat('#101214', .25, .2));
+    const w = it.w, d = it.d, h = it.h, m = wood(it.c), pl = 8;
+    RB(g, w, h - pl, d - 2, 0, pl + (h - pl) / 2, -1, wood(shade(it.c, -.04)), .8);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) leg(g, sx * (w / 2 - 8), sz * (d / 2 - 7), pl, darkMetal(), 1.3);
+    fronts(g, -w / 2, w / 2, pl, h, d / 2 - 2, m, { cols: Math.max(1, Math.round(w / 60)), handles: false });
+    // televisore sottile con cornice e schermo lucido
+    const tw = Math.min(w * .75, 145), th = tw * .5625;
+    RB(g, 30, 1.5, 20, 0, h + .75, -d / 2 + 14, darkMetal(), .5); RB(g, 5, 10, 2.5, 0, h + 6, -d / 2 + 11, darkMetal(), .4);
+    const ty = h + 10 + th / 2 + 1.5;
+    RB(g, tw + 2, th + 2, 2.4, 0, ty, -d / 2 + 9, mat('#1A1B1D', .4, .3), .4);
+    RB(g, tw - .5, th - .5, .4, 0, ty, -d / 2 + 10.3, blackGlass(), 0, true);
+    // un vaso e qualche libro sul mobile
+    if (w >= 120) { C(g, 5, 4, 18, -w / 2 + 16, h + 9, 0, ceramic('#D9D2C3'), 24); RB(g, 22, 4, 16, w / 2 - 20, h + 2, 0, mat('#3F5A6B', .8), .4); RB(g, 20, 3, 15, w / 2 - 20, h + 5.5, 0, mat('#C9B99A', .8), .4); }
   },
   cucina(g, it) {
-    const w = it.w, d = it.d, hd = d / 2, front = mat(it.c, .45), top = mat('#4A4642', .35), line = mat(shade(it.c, -.35), .6), plinth = mat(shade(it.c, -.35), .8);
+    const w = it.w, d = it.d, hd = d / 2, front = wood(it.c), body = wood(shade(it.c, -.05)), top = stone('#4A4642'), plinth = mat(shade(it.c, -.35), .8);
     const col = w >= 240, run = col ? w - 60 : w, rx0 = -w / 2, rcx = rx0 + run / 2;
-    B(g, run, 76, d - 2, rcx, 10 + 38, -1, front); B(g, run, 10, d - 8, rcx, 5, -4, plinth); B(g, run, 4, d + 2, rcx, 88, 0, top);
-    for (let x = rx0 + 60; x < rx0 + run - 10; x += 60) B(g, .6, 72, .6, x, 48, hd + .2, line, true);
+    RB(g, run, 76, d - 4, rcx, 10 + 38, -2, body, .3); RB(g, run, 10, d - 8, rcx, 5, -4, plinth); RB(g, run, 4, d + 2, rcx, 88, 0, top, .6);
+    const nc = Math.max(1, Math.round(run / 60));
+    fronts(g, rx0, rx0 + run, 10, 86, hd - 4, front, { cols: nc, hy: 78, hlen: 14 });
+    // schienale fra base e pensili
     if (run >= 120) {
+      B(g, run, 50, 1, rcx, 115, -hd + .5, stone('#5A5550'));
       const sx = rx0 + Math.min(65, run * .22), hx = rx0 + run - Math.min(75, run * .3);
-      B(g, 56, .8, 38, sx, 90.4, -2, mat('#BFC5C8', .25, .7)); C(g, 1.6, 1.6, 22, sx, 101, -hd + 8, mat('#BFC5C8', .25, .8));
-      B(g, 60, .8, 50, hx, 90.4, -2, mat('#15171A', .2, .1));
-      if (w >= 180) B(g, 60, 34, 48, hx, 175, -hd + 24, mat('#BFC5C8', .3, .6));
+      sink(g, sx, 90, -2, 54, 40); faucet(g, sx, 90, -hd + 8, 24);
+      hob(g, hx, 90, -2);
+      if (w >= 180) hood(g, hx, -hd);
     }
-    if (col) { B(g, 60, 215, d, w / 2 - 30, 107.5, 0, front); B(g, .6, 210, .6, w / 2 - 30, 107.5, hd + .2, line, true); B(g, 58, .6, .6, w / 2 - 30, 140, hd + .2, line, true); }
-    if (run >= 120) { const pw = w >= 180 ? run - 70 : run; const px = rx0 + pw / 2; if (pw > 30) B(g, pw, 70, 35, px, 180, -hd + 17.5, front); }
+    if (col) {
+      const cx = w / 2 - 30;
+      RB(g, 60, 215, d - 2, cx, 107.5, -1, body, .4);
+      fronts(g, cx - 30, cx + 30, 140, 215, hd - 2, front, { hy: 145, hlen: 30 });
+      RB(g, 56, 44, 1.8, cx, 112, hd - .9, blackGlass(), .4, true); handleBar(g, cx, 131, hd, 44, false);
+      fronts(g, cx - 30, cx + 30, 10, 88, hd - 2, front, { hy: 80, hlen: 30 });
+    }
+    if (run >= 120) { const pw = w >= 180 ? run - 70 : run; const px = rx0 + pw / 2; if (pw > 30) wallUnits(g, rx0, rx0 + pw, -hd, front, body); }
   },
   cucinaL(g, it) {
-    const w = it.w, d = it.d, a = Math.min(it.arm || 60, w - 10, d - 10), hw = w / 2, hd = d / 2, front = mat(it.c, .45), top = mat('#4A4642', .35), plinth = mat(shade(it.c, -.35), .8);
-    B(g, w, 76, a - 2, 0, 48, -hd + a / 2 - 1, front); B(g, w, 4, a + 2, 0, 88, -hd + a / 2, top); B(g, w, 10, a - 8, 0, 5, -hd + a / 2 - 4, plinth);
-    const sl = d - a; B(g, a - 2, 76, sl, -hw + a / 2 - 1, 48, -hd + a + sl / 2, front); B(g, a + 2, 4, sl, -hw + a / 2, 88, -hd + a + sl / 2, top); B(g, a - 8, 10, sl, -hw + a / 2 - 4, 5, -hd + a + sl / 2, plinth);
-    if (sl >= 90) B(g, 38, .8, 56, -hw + a / 2 - 2, 90.4, hd - 55, mat('#BFC5C8', .25, .7));
-    if (w - a >= 90) B(g, 60, .8, 50, hw - 55, 90.4, -hd + a / 2 - 2, mat('#15171A', .2, .1));
-    B(g, w, 70, 35, 0, 180, -hd + 17.5, front);
+    const w = it.w, d = it.d, a = Math.min(it.arm || 60, w - 10, d - 10), hw = w / 2, hd = d / 2, front = wood(it.c), body = wood(shade(it.c, -.05)), top = stone('#4A4642'), plinth = mat(shade(it.c, -.35), .8);
+    // lato lungo (in fondo)
+    RB(g, w, 76, a - 4, 0, 48, -hd + a / 2 - 2, body, .3); RB(g, w, 4, a + 2, 0, 88, -hd + a / 2, top, .6); RB(g, w, 10, a - 8, 0, 5, -hd + a / 2 - 4, plinth);
+    fronts(g, -hw + a, hw, 10, 86, -hd + a - 4, front, { cols: Math.max(1, Math.round((w - a) / 60)), hy: 78, hlen: 14 });
+    B(g, w, 50, 1, 0, 115, -hd + .5, stone('#5A5550'));
+    // lato corto (a sinistra), costruito come una cucina girata verso +x
+    const sl = d - a, side = new THREE.Group(); side.position.set(-hw, 0, -hd + a + sl / 2); side.rotation.y = Math.PI / 2; g.add(side);
+    RB(side, sl, 76, a - 4, 0, 48, a / 2 - 2, body, .3); RB(side, sl, 4, a + 2, 0, 88, a / 2, top, .6); RB(side, sl, 10, a - 8, 0, 5, a / 2 - 4, plinth);
+    fronts(side, -sl / 2, sl / 2, 10, 86, a - 4, front, { cols: Math.max(1, Math.round(sl / 60)), hy: 78, hlen: 14 });
+    B(side, sl, 50, 1, 0, 115, .5, stone('#5A5550'));
+    if (sl >= 90) { sink(side, -sl / 2 + 40, 90, a / 2 - 2, 50, 40); faucet(side, -sl / 2 + 40, 90, 8, 24); }
+    if (w - a >= 90) { hob(g, hw - 55, 90, -hd + a / 2 - 2); hood(g, hw - 55, -hd); }
+    wallUnits(g, -hw + a, hw - (w - a >= 90 ? 90 : 0), -hd, front, body);
   },
   isola(g, it) {
-    const front = mat(it.c, .45), top = mat('#4A4642', .35);
-    B(g, it.w - 4, it.h - 14, it.d - 25, 0, 10 + (it.h - 14) / 2, -10.5, front); B(g, it.w - 10, 10, it.d - 32, 0, 5, -12, mat(shade(it.c, -.35), .8));
-    B(g, it.w, 4, it.d, 0, it.h - 2, 0, top);
-    if (it.w >= 90) B(g, 60, .8, 50, 0, it.h + .4, -8, mat('#15171A', .2, .1));
+    const front = wood(it.c), top = stone('#4A4642'), w = it.w, d = it.d;
+    RB(g, w - 4, it.h - 14, d - 25, 0, 10 + (it.h - 14) / 2, -10.5, wood(shade(it.c, -.05)), .3); RB(g, w - 10, 10, d - 32, 0, 5, -12, mat(shade(it.c, -.35), .8));
+    RB(g, w, 4, d, 0, it.h - 2, 0, top, .8);
+    fronts(g, -w / 2 + 2, w / 2 - 2, 10, it.h - 4, -10.5 + (d - 25) / 2, front, { cols: Math.max(1, Math.round(w / 60)), hy: it.h - 12, hlen: 14 });
+    if (w >= 90) hob(g, 0, it.h, -8);
   },
   frigo(g, it) {
-    const m = mat(it.c, .3, .15), line = mat(shade(it.c, -.4), .5);
-    B(g, it.w, it.h, it.d, 0, it.h / 2, 0, m); B(g, it.w - 2, .6, .6, 0, it.h * .62, it.d / 2 + .3, line, true);
-    B(g, 2, 40, 3, it.w / 2 - 6, it.h * .62 + 30, it.d / 2 + 1.5, mat('#9AA0A3', .3, .7), true); B(g, 2, 30, 3, it.w / 2 - 6, it.h * .62 - 22, it.d / 2 + 1.5, mat('#9AA0A3', .3, .7), true);
+    const m = mat(it.c, .28, .35, { envMapIntensity: 1 }), w = it.w, h = it.h, d = it.d, split = h * .62;
+    RB(g, w, h, d - 3, 0, h / 2, -1.5, m, 1.5);
+    RB(g, w - .6, h - split - 1, 3, 0, split + (h - split) / 2, d / 2 - 1.5, m, 1.2); RB(g, w - .6, split - 1.5, 3, 0, split / 2 + .5, d / 2 - 1.5, m, 1.2);
+    handleBar(g, w / 2 - 6, split + 28, d / 2, 34, true); handleBar(g, w / 2 - 6, split - 26, d / 2, 34, true);
   },
   lavatrice(g, it) {
-    const w = it.w, h = it.h, d = it.d; B(g, w, h, d, 0, h / 2, 0, mat(it.c, .35));
-    B(g, w - 2, 9, 1, 0, h - 6, d / 2 + .5, mat('#D5D9DA', .4), true);
-    const ring = C(g, w * .3, w * .3, 3, 0, h * .45, d / 2 + 1.5, mat('#C2C8CB', .3, .6)); ring.rotation.x = Math.PI / 2;
-    const gl = C(g, w * .22, w * .22, 3.4, 0, h * .45, d / 2 + 1.6, mat('#28323A', .1, .2)); gl.rotation.x = Math.PI / 2;
+    const w = it.w, h = it.h, d = it.d, white = mat(it.c, .3, 0, { envMapIntensity: 1 });
+    RB(g, w, h, d, 0, h / 2, 0, white, 1.5);
+    RB(g, w - 3, 10, 1, 0, h - 7, d / 2 + .3, mat('#E1E4E5', .35), .4, true);
+    C(g, 2.4, 2.4, 1.5, w / 2 - 10, h - 7, d / 2 + 1, chrome(), 24).rotation.x = Math.PI / 2;
+    RB(g, 9, 3, .6, -w / 2 + 12, h - 7, d / 2 + .9, blackGlass(), .3, true);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(w * .25, 2.2, 14, 40), chrome()); ring.position.set(0, h * .44, d / 2 + 1.5); g.add(ring);
+    const gl = C(g, w * .24, w * .24, 1.4, 0, h * .44, d / 2 + 1.2, mat('#3A4752', .05, .3, { transparent: true, opacity: .85 }), 40); gl.rotation.x = Math.PI / 2;
   },
   wc(g, it) { sanitary(g, it, true); },
   bidet(g, it) { sanitary(g, it, false); },
   lavabo(g, it) {
-    const w = it.w, d = it.d, white = mat('#F3F3F1', .25);
-    B(g, w, 48, d - 2, 0, 56, -1, mat(it.c, .5)); B(g, w, 4, d, 0, 82, 0, white); B(g, w * .58, .6, d * .5, 0, 84.3, 3, mat('#DCE1E3', .2));
-    C(g, 1.6, 1.6, 16, 0, 92, -d / 2 + 7, mat('#C9CED1', .2, .85));
-    B(g, Math.min(w, 100), 70, 2, 0, 150, -d / 2 + 1, mat('#B8C7CE', .06, .9));
+    const w = it.w, d = it.d, m = wood(it.c), white = ceramic();
+    RB(g, w, 44, d - 4, 0, 60, -2, wood(shade(it.c, -.05)), .5);
+    fronts(g, -w / 2, w / 2, 38, 82, d / 2 - 4, m, { rows: 2, cols: w >= 100 ? 2 : 1 });
+    RB(g, w, 5, d, 0, 84.5, 0, white, 1.5);
+    RB(g, w * .58, .6, d * .52, 0, 87.1, 3, mat('#E3E8EA', .06, 0, { envMapIntensity: 1.2 }), .3, true);
+    C(g, 1.6, 1.6, .4, 0, 87.3, 6, chrome(), 16);
+    faucet(g, 0, 87, -d / 2 + 6, 16);
+    // specchio con cornice sottile
+    const mw = Math.min(w, 100);
+    RB(g, mw + 2, 72, 2, 0, 150, -d / 2 + 1, darkMetal(), .6);
+    RB(g, mw, 70, .4, 0, 150, -d / 2 + 2.1, mat('#C5D2D8', .02, 1), 0, true);
   },
   doccia(g, it) {
-    const w = it.w, d = it.d, h = it.h; B(g, w, 5, d, 0, 2.5, 0, mat(it.c, .3));
+    const w = it.w, d = it.d, h = it.h;
+    RB(g, w, 5, d, 0, 2.5, 0, ceramic(it.c), 1.5);
+    C(g, 4, 4, .6, 0, 5.1, 0, chrome(), 24);
     const gm = glassMat(); const p = B(g, w - 2, h - 5, 1, 0, 5 + (h - 5) / 2, d / 2 - .5, gm); p.castShadow = false;
-    B(g, w - 2, 2, 2, 0, h, d / 2 - .5, mat('#C9CED1', .2, .85), true); C(g, 9, 9, 1, 0, h - 10, -d / 2 + 14, mat('#C9CED1', .2, .85));
+    RB(g, w - 2, 1.5, 2, 0, h, d / 2 - .5, chrome(), .5, true); RB(g, 1.5, h - 5, 2, -w / 2 + 1.75, 5 + (h - 5) / 2, d / 2 - .5, chrome(), .5, true);
+    // colonna con soffione
+    RB(g, 2, h - 30, 2, 0, 20 + (h - 30) / 2, -d / 2 + 4, chrome(), .8);
+    RB(g, 2, 2, 22, 0, h - 10, -d / 2 + 14, chrome(), .8);
+    C(g, 12, 12, 1.2, 0, h - 11.5, -d / 2 + 24, chrome(), 40);
+    RB(g, 8, 4, 4, 0, 105, -d / 2 + 3, chrome(), 1.2);
   },
-  vasca(g, it) { B(g, it.w, it.h, it.d, 0, it.h / 2, 0, mat(it.c, .25)); B(g, it.w - 14, .5, it.d - 14, 0, it.h + .3, 0, mat('#DCE8EC', .1)); },
-  tappeto(g, it) { const m = B(g, it.w, 1, it.d, 0, .8, 0, mat(it.c, 1)); m.castShadow = false; },
-  generico(g, it) { B(g, it.w, it.h, it.d, 0, it.h / 2, 0, mat(it.c, .55)); },
+  vasca(g, it) {
+    const w = it.w, d = it.d, h = it.h, white = ceramic(it.c);
+    // vasca vera: bordi, fondo e dentro visibile
+    const t = 7, fl = Math.max(h - 40, 6);
+    for (const sz of [-1, 1]) RB(g, w, h, t, 0, h / 2, sz * (d / 2 - t / 2), white, 2.5);
+    for (const sx of [-1, 1]) RB(g, t, h, d - 2 * t + 1, sx * (w / 2 - t / 2), h / 2, 0, white, 2.5);
+    RB(g, w - 2 * t + 1, fl, d - 2 * t + 1, 0, fl / 2, 0, white, 4);
+    C(g, 2.2, 2.2, .4, w / 2 - t - 12, fl + .2, 0, chrome(), 16);
+    faucet(g, -w / 2 + 4, h, 0, 14, true);
+  },
+  tappeto(g, it) { const m = RB(g, it.w, 1.2, it.d, 0, .7, 0, fabric(it.c), .5); m.castShadow = false; },
+  generico(g, it) { RB(g, it.w, it.h, it.d, 0, it.h / 2, 0, wood(it.c), 1); },
 };
 function drawers(g, it, n) {
-  const w = it.w, d = it.d, h = it.h, m = mat(it.c, .5), line = mat(shade(it.c, -.35), .6), metal = mat('#9AA0A3', .35, .6);
-  B(g, w, h - 6, d, 0, 6 + (h - 6) / 2, 0, m); B(g, w - 4, 6, d - 4, 0, 3, -2, mat(shade(it.c, -.3), .8));
-  const dh = (h - 6) / n; for (let i = 1; i < n; i++) B(g, w - 2, .6, .6, 0, 6 + dh * i, d / 2 + .3, line, true);
-  for (let i = 0; i < n; i++) B(g, Math.min(16, w * .3), 1.5, 2, 0, 6 + dh * (i + .5), d / 2 + 1, metal, true);
+  const w = it.w, d = it.d, h = it.h, m = wood(it.c), lg = 10;
+  RB(g, w, 2.5, d, 0, h - 1.25, 0, m, .6);
+  RB(g, w - 2, h - lg - 2.5, d - 3, 0, lg + (h - lg - 2.5) / 2, -1.5, wood(shade(it.c, -.04)), .4);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) leg(g, sx * (w / 2 - 4), sz * (d / 2 - 4), lg, m, 1.4);
+  fronts(g, -w / 2 + 1, w / 2 - 1, lg, h - 2.5, d / 2 - 3, m, { rows: n, cols: w >= 90 && n > 2 ? 2 : 1 });
 }
 function sanitary(g, it, plate) {
-  const white = mat(it.c, .22), d = it.d, w = it.w;
-  const bowl = C(g, w / 2, w / 2 * .8, 38, 0, 19 + 2, d * .1, white, 32); bowl.scale.z = (d * .82) / w;
-  if (plate) { const lid = C(g, w / 2 + .5, w / 2 + .5, 3, 0, 41.5, d * .1, white, 32); lid.scale.z = (d * .82) / w; B(g, 18, 24, 1.5, 0, 82, -d / 2 + .75, mat('#E8E8E6', .3)); }
-  else C(g, 1.4, 1.4, 10, 0, 44, -d / 2 + 6, mat('#C9CED1', .2, .85));
-  B(g, w * .8, 30, 8, 0, 25, -d / 2 + 4, white);
+  const white = ceramic(it.c), d = it.d, w = it.w;
+  // sospesi a muro: corpo arrotondato che si stringe verso il basso
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(w / 2, w / 2 * .72, 30, 40), white); body.scale.z = (d * .8) / w; body.position.set(0, 26, d * .08); body.castShadow = body.receiveShadow = true; g.add(body);
+  RB(g, w * .9, 30, 14, 0, 26, -d / 2 + 7, white, 5);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(w / 2 - 2.5, 2.4, 12, 40), white); rim.rotation.x = Math.PI / 2; rim.scale.y = (d * .8) / w; rim.position.set(0, 41, d * .08); g.add(rim);
+  const inner = new THREE.Mesh(new THREE.CircleGeometry(w / 2 - 4, 32), mat('#E6ECEE', .05)); inner.rotation.x = -Math.PI / 2; inner.scale.y = (d * .8) / w; inner.position.set(0, 39, d * .08); g.add(inner);
+  if (plate) { const lid = C(g, w / 2, w / 2, 2, 0, 43.5, d * .08, white, 40); lid.scale.z = (d * .8) / w; RB(g, 22, 15, 1.2, 0, 100, -d / 2 + .6, ceramic(), .5); RB(g, 7, 4, .6, -4, 100, -d / 2 + 1.4, chrome(), .3, true); RB(g, 7, 4, .6, 4, 100, -d / 2 + 1.4, chrome(), .3, true); }
+  else faucet(g, 0, 42, -d / 2 + 9, 9);
+}
+// lavello in acciaio incassato nel piano
+function sink(g, x, y, z, w, d) {
+  RB(g, w, .6, d, x, y + .3, z, steel(), .3, true);
+  RB(g, w - 6, .5, d - 6, x, y + .45, z, mat('#7D8386', .25, .9), .4, true);
+  C(g, 2, 2, .3, x, y + .75, z, darkMetal(), 16);
+}
+// rubinetto ad arco
+function faucet(g, x, y, z, hgt, wall) {
+  const m = chrome();
+  if (wall) { const s = C(g, 1.5, 1.5, 14, x + 6, y + 6, z, m, 16); s.rotation.z = Math.PI / 2; return; }
+  C(g, 2.4, 2.4, 2, x, y + 1, z, m, 20); C(g, 1.4, 1.4, hgt, x, y + hgt / 2, z, m, 16);
+  const sp = C(g, 1.2, 1.2, 14, x, y + hgt, z + 6.5, m, 16); sp.rotation.x = Math.PI / 2 - .25;
+  RB(g, 1.5, 1, 6, x, y + hgt + 3, z - 2, m, .4, true);
+}
+function hob(g, x, y, z) {
+  RB(g, 60, .8, 50, x, y + .4, z, blackGlass(), .4, true);
+  for (const [dx, dz, r] of [[-15, -11, 9], [15, -11, 7], [-15, 11, 7], [15, 11, 9]]) { const c = C(g, r, r, .1, x + dx, y + .85, z + dz, mat('#3A3C40', .2, .2), 32); c.castShadow = false; }
+}
+function hood(g, x, zb) {
+  const m = steel();
+  RB(g, 60, 6, 48, x, 165, zb + 24, m, 1); RB(g, 26, 60, 24, x, 200, zb + 12, m, .8);
+}
+// pensili sopra la cucina
+function wallUnits(g, x0, x1, zb, front, body) {
+  const pw = x1 - x0; if (pw <= 30) return; const cx = (x0 + x1) / 2;
+  RB(g, pw, 70, 33, cx, 180, zb + 16.5, body, .3);
+  fronts(g, x0, x1, 145, 215, zb + 33, front, { cols: Math.max(1, Math.round(pw / 60)), hy: 150, hlen: 12 });
 }
 function buildOpening(it, H) {
   const g = new THREE.Group(), w = it.w, t = it.d || P().spessore, z = it.z || 0, top = Math.min(z + it.h, H), h = top - z;
@@ -1953,8 +2219,8 @@ function buildOpening(it, H) {
     B(g, 4, h, t + 2, -w / 2 + 2, z + h / 2, 0, fm); B(g, 4, h, t + 2, w / 2 - 2, z + h / 2, 0, fm);
     if (z + it.h <= H) B(g, w, 4, t + 2, 0, z + it.h - 2, 0, fm);
     const lw = w - 8, lh = Math.min(it.h - 4, H), hx = it.specchio ? w / 2 - 6 : -w / 2 + 6;
-    B(g, 4, lh, lw, hx, lh / 2, t / 2 + lw / 2, mat(it.c, .55));
-    B(g, 2, 2, 12, hx + (it.specchio ? -3 : 3), 100, t / 2 + lw - 8, mat('#9AA0A3', .3, .7), true);
+    RB(g, 4, lh, lw, hx, lh / 2, t / 2 + lw / 2, wood(it.c, .5), .6);
+    const hs = it.specchio ? -1 : 1; RB(g, 2, 7, 7, hx + hs * 2.6, 100, t / 2 + lw - 7, chrome(), .8, true); RB(g, 1.8, 1.8, 13, hx + hs * 4.4, 100, t / 2 + lw - 10, chrome(), .8, true);
   } else {
     const fm = mat('#ECEBE7', .5), fw = 6, hasTop = z + it.h <= H;
     B(g, fw, h, 8, -w / 2 + fw / 2, z + h / 2, 0, fm); B(g, fw, h, 8, w / 2 - fw / 2, z + h / 2, 0, fm);
@@ -2057,7 +2323,7 @@ function jointMesh(j, H, mats) {
 }
 function buildWalls(H) {
   const g = new THREE.Group(), p = P(), t = p.spessore;
-  const side = mat('#F1F0EC', .95), cap = mat(tok('--wall'), .9);
+  const side = mat('#F1F0EC', .95, 0, { envMapIntensity: .6 }), cap = mat(tok('--wall'), .9);
   const mats = [side, side, cap, side, side, side];
   if (LV().muri === false) return g;
   const ops = p.arredi.filter(o => OPENINGS.has(o.t));
