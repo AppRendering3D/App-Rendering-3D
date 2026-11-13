@@ -1280,13 +1280,50 @@ function init3D() {
     const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.localClippingEnabled = true;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .95;
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, 5, 80000);
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xb9b3a8, .8));
-    const sun = new THREE.DirectionalLight(0xfff3e3, .9); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0004; sun.shadow.normalBias = .8; scene.add(sun); scene.add(sun.target);
+    try { scene.environment = skyEnv(renderer); } catch (e) {}
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x9a948a, .3));
+    const sun = new THREE.DirectionalLight(0xfff3e3, 1.6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0004; sun.shadow.normalBias = .8; scene.add(sun); scene.add(sun.target);
     Object.assign(T3, { ok: true, renderer, scene, camera, sun, ray: new THREE.Raycaster(), section: new THREE.Plane(new THREE.Vector3(0, 0, -1), 0) });
     cam.target = new THREE.Vector3(); attach3D(); return true;
   } catch (e) { T3.failed = true; return false; }
 }
+// cielo finto per i riflessi: gradiente azzurro-bianco-grigio con qualche pannello di luce, così gelcoat, vetri e inox brillano
+function skyEnv(renderer) {
+  const sc = new THREE.Scene(), geo = new THREE.SphereGeometry(100, 32, 16), col = [], pos = geo.attributes.position;
+  const top = new THREE.Color('#9FC3E3'), hor = new THREE.Color('#C9D2D6'), bot = new THREE.Color('#4E5650');
+  for (let i = 0; i < pos.count; i++) { const y = pos.getY(i) / 100, c = y > 0 ? hor.clone().lerp(top, Math.pow(y, .6)) : hor.clone().lerp(bot, Math.pow(-y, .4)); col.push(c.r, c.g, c.b); }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  sc.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  const lamp = (w, h, x, y, z, k) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(k, k, k * .95), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); sc.add(m); };
+  lamp(50, 30, 20, 80, 40, 4); lamp(80, 10, -70, 30, -20, 1.6); lamp(80, 10, 60, 25, -60, 1.3);
+  const pm = new THREE.PMREMGenerator(renderer), t = pm.fromScene(sc, .02).texture; pm.dispose(); return t;
+}
+// texture disegnate al volo (coordinate UV in cm: u lungo la barca, v di traverso)
+function ptex(k) {
+  if (T3.texs.has(k)) return T3.texs.get(k);
+  const cv2 = document.createElement('canvas'), N = 512; cv2.width = cv2.height = N; const c = cv2.getContext('2d');
+  let rnd = 7; const R = () => (rnd = (rnd * 16807) % 2147483647) / 2147483647;
+  let rep = [1 / 100, 1 / 100];
+  if (k === 'teak') {
+    // 8 doghe da 7 cm con il comento scuro e la venatura
+    const n = 8, hP = N / n; rep = [1 / 240, 1 / (n * 7)];
+    for (let i = 0; i < n; i++) { const l = 52 + R() * 14; c.fillStyle = `hsl(28,${40 + R() * 12}%,${l}%)`; c.fillRect(0, i * hP, N, hP);
+      for (let j = 0; j < 26; j++) { c.strokeStyle = `rgba(70,40,15,${.05 + R() * .12})`; c.lineWidth = .6 + R() * 1.6; c.beginPath(); const y0 = i * hP + 4 + R() * (hP - 8); c.moveTo(0, y0); for (let x = 0; x <= N; x += 32) c.lineTo(x, y0 + Math.sin(x / 70 + j) * 1.5); c.stroke(); }
+      c.fillStyle = '#2A211B'; c.fillRect(0, i * hP, N, 4); }
+    for (let i = 0; i < n; i++) { const x = ((i * 197) % N); c.fillStyle = '#2A211B'; c.fillRect(x, i * hP, 3, hP); }
+  } else if (k === 'antiskid') {
+    // punta di diamante fine, usata come rilievo
+    rep = [1 / 30, 1 / 30]; c.fillStyle = '#808080'; c.fillRect(0, 0, N, N);
+    const s = N / 32; for (let i = 0; i < 32; i++) for (let j = 0; j < 32; j++) { const x = i * s + (j % 2) * s / 2, y = j * s; c.fillStyle = `rgb(${190 + R() * 40 | 0},${190 + R() * 40 | 0},${190 + R() * 40 | 0})`; c.beginPath(); c.moveTo(x, y - s * .4); c.lineTo(x + s * .4, y); c.lineTo(x, y + s * .4); c.lineTo(x - s * .4, y); c.fill(); }
+  }
+  const t = new THREE.CanvasTexture(cv2); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); t.anisotropy = 4;
+  if (k === 'teak') t.encoding = THREE.sRGBEncoding;
+  T3.texs.set(k, t); return t;
+}
+// teak se il nome lo dice o il colore è un marrone legno
+function isTeak(e) { if (/teak|tek|legno/i.test(e.n || '')) return true; const c = new THREE.Color(e.c), hsl = {}; c.getHSL(hsl); return hsl.h > .04 && hsl.h < .12 && hsl.s > .25 && hsl.l > .2 && hsl.l < .55; }
 function resize3D() { if (!T3.ok) return; const { W, H } = stageSize(); T3.renderer.setSize(W, H, false); T3.camera.aspect = W / H; T3.camera.updateProjectionMatrix(); render3D(); }
 function applyCam() { const c = T3.camera, sp = cam.r * Math.sin(cam.phi); c.position.set(cam.target.x + sp * Math.sin(cam.theta), cam.target.y + cam.r * Math.cos(cam.phi), cam.target.z + sp * Math.cos(cam.theta)); c.lookAt(cam.target); c.updateProjectionMatrix(); }
 function render3D() { if (!T3.ok || S.view !== '3d' || S.screen !== 'work' || T3.raf) return; T3.raf = requestAnimationFrame(() => { T3.raf = 0; if (T3.dirty) rebuild3D(); applyCam(); T3.renderer.render(T3.scene, T3.camera); }); }
@@ -1306,14 +1343,16 @@ function geoFrom(pos, idx) { const g = new THREE.BufferGeometry(); g.setAttribut
 function hullMaterials(b) {
   const c = b.scafo.colori, lv = b.livelli, h = b.scafo.lineaH, sec = lv.sezione ? [T3.section] : [];
   const up = new THREE.Vector3(0, 1, 0), dn = new THREE.Vector3(0, -1, 0);
-  const mk = (col, planes, rough, side) => { const m = new THREE.MeshStandardMaterial({ color: col, roughness: rough, side: side || THREE.DoubleSide, clippingPlanes: planes.concat(sec) }); return m; };
+  const mk = (col, planes, rough, side, extra) => { const o = Object.assign({ color: col, roughness: rough, side: side || THREE.DoubleSide, clippingPlanes: planes.concat(sec) }, extra || {});
+    return extra && extra.clearcoat ? new THREE.MeshPhysicalMaterial(o) : new THREE.MeshStandardMaterial(o); };
+  const gel = { clearcoat: 1, clearcoatRoughness: .12, envMapIntensity: .7 };
   // fuori i colori della carena, dentro la vetroresina chiara (nel pozzetto aperto non si vede l'antivegetativa)
   return {
-    ov: mk(c.ov, [new THREE.Plane(dn, 0)], .8, THREE.FrontSide),
-    linea: mk(c.linea, [new THREE.Plane(up, 0), new THREE.Plane(dn, h)], .5, THREE.FrontSide),
-    om: mk(c.om, [new THREE.Plane(up, -h)], .35, THREE.FrontSide),
+    ov: mk(c.ov, [new THREE.Plane(dn, 0)], .75, THREE.FrontSide, { envMapIntensity: 1.1 }),
+    linea: mk(c.linea, [new THREE.Plane(up, 0), new THREE.Plane(dn, h)], .3, THREE.FrontSide, gel),
+    om: mk(c.om, [new THREE.Plane(up, -h)], .3, THREE.FrontSide, gel),
     dentro: mk(c.coperta, [], .9, THREE.BackSide),
-    deck: mk(c.coperta, [], .85),
+    deck: mk(c.coperta, [], .75, null, { bumpMap: ptex('antiskid'), bumpScale: .35 }),
     tubo: mk(c.tubo, [], .6),
   };
 }
@@ -1339,16 +1378,16 @@ function rebuild3D() {
     const pz = m.P.pozzetto, gw = 22, cam8 = Math.min(8, m.B * .025), rows = [];
     const full = [], strip = [];
     st.forEach((s, i) => { const inC = s.t > pz.da && s.t < pz.a && pz.a - pz.da > .02; (inC ? strip : full).push(i); });
-    const deckGeo = (ids, mk) => { if (ids.length < 2) return null; const pos = [], idx = []; const n = 6; let row = 0, prev = -2;
-      ids.forEach(i => { const s = st[i]; for (let j = 0; j <= n; j++) { const [y, z] = mk(s, j / n); pos.push(s.x, z, y); } if (prev === i - 1) { const a = (row - 1) * (n + 1), c = row * (n + 1); for (let j = 0; j < n; j++) idx.push(a + j, a + j + 1, c + j, a + j + 1, c + j + 1, c + j); } prev = i; row++; });
-      return idx.length ? geoFrom(pos, idx) : null; };
+    const deckGeo = (ids, mk) => { if (ids.length < 2) return null; const pos = [], idx = [], uv = []; const n = 6; let row = 0, prev = -2;
+      ids.forEach(i => { const s = st[i]; for (let j = 0; j <= n; j++) { const [y, z] = mk(s, j / n); pos.push(s.x, z, y); uv.push(s.x, y); } if (prev === i - 1) { const a = (row - 1) * (n + 1), c = row * (n + 1); for (let j = 0; j < n; j++) idx.push(a + j, a + j + 1, c + j, a + j + 1, c + j + 1, c + j); } prev = i; row++; });
+      if (!idx.length) return null; const gq = geoFrom(pos, idx); gq.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); return gq; };
     const gFull = deckGeo(full, (s, u) => { const y = lerp(-s.hb, s.hb, u); return [y, s.s + cam8 * (1 - Math.pow(y / Math.max(s.hb, 1), 2))]; });
     const gS = deckGeo(strip, (s, u) => { const y = lerp(Math.max(0, s.hb - gw), s.hb, u); return [y, s.s]; }), gP = deckGeo(strip, (s, u) => { const y = lerp(-s.hb, -Math.max(0, s.hb - gw), u); return [y, s.s]; });
     for (const geo of [gFull, gS, gP]) if (geo) { const me = new THREE.Mesh(geo, lv.sezione ? new THREE.MeshStandardMaterial({ color: b.scafo.colori.coperta, roughness: .85, side: THREE.DoubleSide, clippingPlanes: [T3.section] }) : hm.deck); me.castShadow = true; me.receiveShadow = true; g.add(me); }
   }
   // tuga e tetto (dai disegni)
   if (lv.coperta && b.sovra) {
-    const pz = sovraCols(b, m), mt = new THREE.MeshStandardMaterial({ color: b.scafo.colori.om, roughness: .4, side: THREE.DoubleSide }), mg = M('#22313A', .1, .2);
+    const pz = sovraCols(b, m), mt = new THREE.MeshStandardMaterial({ color: b.scafo.colori.om, roughness: .4, side: THREE.DoubleSide }), mg = M('#1B262D', .04, .6, { envMapIntensity: 1.4 });
     mt.userData.shared = false;
     const mats = { motore: M('#3A3F44', .5, .3), plancetta: M(b.scafo.colori.coperta, .8) };
     for (const q of pz) {
@@ -1412,13 +1451,15 @@ function rebuild3D() {
         if (mx < 10 || n > 8) { small.push(a, c, d); return; } const k = e.indexOf(mx), P = [a, c, d], u = P[k], v = P[(k + 1) % 3], o = P[(k + 2) % 3], mid = [(u[0] + v[0]) / 2, (u[1] + v[1]) / 2];
         split(u, mid, o, n + 1); split(mid, v, o, n + 1); };
       for (const t of tri) split(q.p[t[0]], q.p[t[1]], q.p[t[2]], 0);
-      const mat = M('#22313A', .15, .2, { side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+      const mat = M('#1B262D', .04, .6, { side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, envMapIntensity: 1.4 });
       for (const sg of [1, -1]) { const pos = []; for (const p of small) { const w = wOf(p[0], p[1]); pos.push(p[0], p[1], sg * ((w == null ? Math.max(...ws) : w) + 1)); }
         const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.computeVertexNormals(); g.add(new THREE.Mesh(geo, mat)); }
     }
   }
   // bottazzo lungo il bordo della coperta (non sui gommoni)
   if (!m.tube && lv.coperta) { const rub = M('#4A5258', .5, .2); for (const sg of [1, -1]) { const pts = st.filter((s, i) => i % 2 === 0 || i === st.length - 1).map(s => new THREE.Vector3(s.x, s.s - 3, sg * (s.hb + .5))); if (pts.length > 3) { const me = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 160, 2.6, 8, false), rub); me.castShadow = true; g.add(me); } } }
+  // dettagli che rendono la barca riconoscibile (non sui gommoni): pattini sul fondo, bitte, musone con l'ancora, scaletta, luci e antenna sul tetto
+  if (!m.tube && lv.coperta) dettagli3D(g, b, m, hm);
   // tubolari
   if (m.tube) { const curve = new THREE.CatmullRomCurve3(m.tube.map(p => new THREE.Vector3(p[0], p[2], p[1]))); const tg = new THREE.TubeGeometry(curve, 220, m.P.tubo / 2, 18, false); const me = new THREE.Mesh(tg, hm.tubo); me.castShadow = true; g.add(me);
     for (const end of [m.tube[0], m.tube[m.tube.length - 1]]) { const c = new THREE.Mesh(new THREE.ConeGeometry(m.P.tubo / 2, m.P.tubo * .6, 18), hm.tubo); c.rotation.z = Math.PI / 2; c.position.set(end[0] - m.P.tubo * .3, end[2], end[1]); g.add(c); } }
@@ -1439,6 +1480,48 @@ function rebuild3D() {
   const sc = sun.shadow.camera, ext = Math.max(m.L, 400) * .8; sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.near = 10; sc.far = m.L * 5; sc.updateProjectionMatrix();
   updateHelper(true);
 }
+function dettagli3D(g, b, m, hm) {
+  const st = m.stations, inox = M('#C9CED3', .2, .9), tubeM = (pts, r, mat, closed) => { if (pts.length < 2) return null; const me = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(p[0], p[1], p[2]))), Math.max(12, pts.length * 4), r, 8, !!closed), mat); me.castShadow = true; g.add(me); return me; };
+  const shX = x => m.sh(clamp(x / m.L, 0, 1)), hbX = x => m.hb(clamp(x / m.L, 0, 1));
+  // pattini: due listelli per lato sul fondo a V delle barche a motore, da poppa fin quasi alla prua
+  if (m.tipo !== 'vela') for (const jf of [.38, .72]) for (const sg of [1, -1]) {
+    const pts = [];
+    for (const s0 of st) { if (s0.t > .86) break; const bot = s0.strips[0]; if (!bot || bot.length < 10) continue; const f = jf * 9, j = Math.floor(f), u = f - j, a = bot[j], c = bot[Math.min(j + 1, bot.length - 1)];
+      const y = lerp(a[0], c[0], u), z = lerp(a[1], c[1], u); if (y < 3) continue; pts.push([s0.x, z - 1.2, sg * (y + 1.5)]); }
+    if (pts.length > 4) { const sub = pts.filter((p, i) => i % 3 === 0 || i === pts.length - 1); for (const mat of [hm.ov, hm.linea, hm.om]) { const me = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(sub.map(p => new THREE.Vector3(...p))), 120, 1.5, 5, false), mat); me.castShadow = true; g.add(me); } }
+  }
+  // bitta: base e corno orizzontale in acciaio
+  const bitta = (x, y, ang) => { const z = shX(x) + 1, o = new THREE.Group(); Bx(o, 6, 3, 4, 0, 1.5, 0, inox); const h = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 20, 10), inox); h.rotation.z = Math.PI / 2; h.position.y = 4.2; o.add(h); o.position.set(x, z, y); o.rotation.y = ang || 0; g.add(o); };
+  for (const sg of [1, -1]) { for (const f of [.06, .5]) { const x = m.L * f; bitta(x, sg * Math.max(0, hbX(x) - 9)); } }
+  const xb = m.L * .9; bitta(xb, 0, Math.PI / 2);
+  // musone di prua con l'ancora
+  if (m.tipo !== 'gommone') {
+    const zt = m.sh(1), xt = m.L;
+    const mus = new THREE.Group(); Bx(mus, 46, 4, 12, -8, 0, 0, inox); const rul = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 8, 12), M('#2A2F33', .6)); rul.rotation.x = Math.PI / 2; rul.position.set(14, -1, 0); mus.add(rul);
+    // ancora: fuso, ceppo e marre
+    const anc = new THREE.Group(); const fu = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 30, 8), inox); fu.rotation.z = Math.PI / 2; fu.position.set(2, 2, 0); anc.add(fu);
+    const ma = new THREE.Mesh(new THREE.TorusGeometry(9, 1.6, 6, 14, Math.PI), inox); ma.position.set(18, -2, 0); ma.rotation.z = -Math.PI / 2; anc.add(ma);
+    mus.add(anc); mus.position.set(xt - 4, zt + 2.5, 0); mus.rotation.z = -.12; mus.traverse(o => { if (o.isMesh) o.castShadow = true; }); g.add(mus);
+  }
+  if (!b.sovra) return;
+  const pz = b.sovra.pezzi;
+  // scaletta da bagno sulla plancetta, un po' a dritta, che scende in acqua
+  const pl = pz.find(q => q.k === 'plancetta');
+  if (pl) { const xs = pl.p.map(p => p[0]), x0 = Math.min(...xs) + 6, zt = Math.max(...pl.p.map(p => p[1])), y0 = hbX(0) * .45;
+    for (const dy of [-14, 14]) tubeM([[x0 + 8, zt + 18, y0 + dy], [x0, zt + 10, y0 + dy], [x0, zt, y0 + dy], [x0 - 3, -45, y0 + dy]], 1.2, inox);
+    for (let i = 1; i <= 3; i++) { const z = zt - i * 22, x = lerp(x0, x0 - 3, (zt - z) / (zt + 45)); const r = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 28, 8), inox); r.rotation.x = Math.PI / 2; r.position.set(x, z, y0); g.add(r); } }
+  // sul tetto: luci di via ai lati davanti, antenna e fanale bianco dietro
+  const tt = pz.find(q => q.k === 'tetto');
+  if (tt) { const xs = tt.p.map(p => p[0]), x0 = Math.min(...xs), x1 = Math.max(...xs), zTop = x => { const z = crossAt(tt.p, clamp(x, x0 + 1, x1 - 1), 0, 1); return z.length ? Math.max(...z) : null; };
+    const pc = sovraCols(b, m).find(q => q.k === 'tetto'), wAt = x => { if (!pc) return hbX(x) - 25; return pc.cols.reduce((u, v) => Math.abs(v.x - x) < Math.abs(u.x - x) ? v : u).wb; };
+    const xf = x1 - (x1 - x0) * .14, zf = zTop(xf);
+    if (zf != null) for (const [sg, col] of [[1, '#1FA34A'], [-1, '#D22B2B']]) { const l = Bx(g, 9, 5, 2.5, xf, zf + 2, sg * (wAt(xf) - 5), M(col, .3, 0, { emissive: col, emissiveIntensity: .6 }), true); }
+    const xa = x0 + (x1 - x0) * .2, za = zTop(xa);
+    if (za != null) { Cy(g, .8, 1.2, 100, xa, za + 50, wAt(xa) * .5, M('#F2F2F2', .4)); Cy(g, 2.2, 2.2, 6, xa + 25, za + 22, 0, M('#FFFFFF', .2, 0, { emissive: '#FFF6DD', emissiveIntensity: .7 })); Cy(g, 1, 1, 20, xa + 25, za + 10, 0, inox);
+      // radar a cupola davanti all'antenna
+      const rd = Cy(g, 24, 24, 10, x0 + (x1 - x0) * .45, za + 8, 0, M('#F4F4F2', .35), 32); }
+  }
+}
 function photoTex(id, aspect) {
   const src = PHOTOS.has(id) ? photoSrc(id) : null; if (!src) { Store.getPhoto(id).then(v => { if (v) { T3.dirty = true; render3D(); } }); return null; }
   const tex = new THREE.Texture(); tex.encoding = THREE.sRGBEncoding;
@@ -1458,7 +1541,7 @@ function buildEl3(e, m) {
     const n = 16, sp = []; for (let i = 0; i <= n; i++) { const x = lerp(e.x0, e.x1, i / n), y = (m.yAt(clamp(x / m.L, 0, 1), e.z) || 0) * .98; sp.push([x, y]); }
     const poly = sp.concat(sp.slice().reverse().map(p => [p[0], -p[1]]));
     const shape = new THREE.Shape(poly.map(p => new THREE.Vector2(p[0], p[1])));
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: 3, bevelEnabled: false }); const me = new THREE.Mesh(geo, M(e.c, .85)); me.rotation.x = Math.PI / 2; me.receiveShadow = true; me.castShadow = true;
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: 3, bevelEnabled: false }); const me = new THREE.Mesh(geo, isTeak(e) ? M('#' + new THREE.Color(e.c).lerp(new THREE.Color('#FFFFFF'), .55).getHexString(), .7, 0, { map: ptex('teak') }) : M(e.c, .85)); me.rotation.x = Math.PI / 2; me.receiveShadow = true; me.castShadow = true;
     root.add(me); root.position.set(0, e.z, 0); return root;
   }
   if (e.t === 'pannello') {
