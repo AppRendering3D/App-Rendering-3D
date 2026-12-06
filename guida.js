@@ -29,7 +29,8 @@
         '<li><b>3D</b>: un dito ruota, due dita ingrandiscono. <b>Entra in…</b> ti mette dentro una stanza ad altezza occhi.</li>' +
         '<li><b>Metro</b>: tocchi due punti e leggi la misura. Si aggancia ad angoli, muri, prese e mobili.</li>' +
         '<li><b>Livelli</b>: scegli cosa vedere (arredamento, elettricista, idraulico, prima di forare).</li>' +
-        '<li>Le frecce in alto annullano o ripristinano l’ultima modifica.</li></ul>' },
+        '<li>Le frecce in alto annullano o ripristinano l’ultima modifica.</li></ul>' +
+        '<p><b>Fasi</b> (nel 3D): scegli com’è il muro, dalla prima all’ultima fase: muro appena costruito, tracce scavate, impianti posati, intonaco, muro finito, arredata. In ogni fase vedi le foto delle pareti scattate in quella fase. Tubi e cavi si vedono nelle fasi Tracce e Impianti posati; da Intonaco in poi sono nascosti come nella realtà. <b>Vista di lavoro</b> torna a mostrare tutto.</p>' },
       { id: 'stanze', tabs: ['stanze'], t: 'Stanze e muri', html:
         '<ul><li>Tocca una stanza per sceglierla: la trascini o tiri gli angoli. I mobili dentro si spostano con lei.</li>' +
         '<li>Per cambiare nome o misure tocca la stanza e scrivi nel pannello.</li>' +

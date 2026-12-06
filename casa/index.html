@@ -100,6 +100,14 @@ button{touch-action:manipulation}
 .scalebar .bars i:nth-child(odd){background:var(--ink)}
 .scalebar .lab{display:flex;justify-content:space-between}
 .hint3d{position:absolute;left:12px;bottom:10px;right:12px;z-index:2;font-size:12px;color:var(--ink-2);pointer-events:none}
+.pop.fasi-pop{width:min(560px,calc(100% - 20px))}
+.fasi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.fasi-card{display:flex;flex-direction:column;gap:4px;text-align:left;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);border-radius:10px;padding:6px;cursor:pointer;font:inherit}
+.fasi-card svg{width:100%;height:auto;border-radius:6px;display:block}
+.fasi-card b{font-size:13px;line-height:1.25}.fasi-card small{font-size:11.5px;color:var(--ink-3);line-height:1.3}
+.fasi-card .n{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--board);font-size:11px;margin-right:5px;vertical-align:1px}
+.fasi-card[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.fasi-card[aria-pressed="true"] .n{background:var(--accent);color:var(--accent-ink)}
 .drillmsg{position:absolute;left:50%;bottom:30px;transform:translateX(-50%);z-index:3;width:min(94%,440px);background:var(--sheet);border:1px solid var(--rule);border-radius:12px;padding:10px 14px;box-shadow:var(--shadow);font-size:14px;display:flex;flex-direction:column;gap:6px}
 .drillmsg p{margin:0}.drillmsg .row-btns{margin-top:2px}
 .banner.drill p{margin:0 0 6px}
@@ -343,6 +351,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
       </div>
       <div class="tools tools-3d" id="tools3d" hidden>
         <button class="tool icon voce-btn" data-act="voce" aria-label="Comando a voce" title="Comando a voce" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <button class="tool" data-act="fasiMuro" id="btnFasi" aria-expanded="false" title="Scegli la fase del muro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M3 14h18M9 4v5M15 9v5M9 14v6"/></svg><span id="btnFasiTxt">Fasi</span></button>
         <button class="tool" data-act="walls" id="btnWalls" aria-pressed="false">Muri alti</button>
         <button class="tool" data-act="fase" id="btnFase" aria-pressed="false" hidden>Progetto finito</button>
         <label class="tool" for="roomSel"><span class="sr">Entra in una stanza</span><select id="roomSel"><option value="">Entra in…</option></select></label>
@@ -354,6 +363,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
         <button class="tool" data-act="shot" id="btnShot" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Immagine</button>
       </div>
       <div class="pop" id="livPop" hidden></div>
+      <div class="pop fasi-pop" id="fasiPop" hidden></div>
       <div class="scalebar" id="scalebar" aria-hidden="true"></div>
       <div class="hint3d" id="hint3d" hidden></div>
       <div class="drillmsg" id="drillMsg" hidden></div>
@@ -537,6 +547,19 @@ const TYPE_NAMES = { divano3: 'Divano', divano2: 'Divano', angolare: 'Divano ang
 const OPENINGS = new Set(['porta', 'finestra', 'portafinestra']);
 const FASI = { tracce: 'Tracce', impianti: 'Impianti', intonaco: 'Intonaco', finita: 'Finita', arredata: 'Arredata', altro: 'Altra fase' };
 const FASI_K = Object.keys(FASI);
+// fasi del muro nel 3D, in ordine di cantiere; 'foto' = fase delle foto delle pareti da mostrare
+const FASI_MURO = [
+  { k: 'lavoro', n: 'Vista di lavoro', d: 'Tutto insieme, come scegli nei Livelli' },
+  { k: 'grezzo', n: 'Muro appena costruito', d: 'Blocchi a vista, ancora niente impianti' },
+  { k: 'tracce', n: 'Tracce scavate', d: 'Le scanalature dove passeranno tubi e cavi', foto: 'tracce' },
+  { k: 'impianti', n: 'Impianti posati', d: 'Tubi, cavi e scatole dentro le tracce', foto: 'impianti' },
+  { k: 'intonaco', n: 'Intonaco', d: 'Muro intonacato: tubi e cavi sono nascosti', foto: 'intonaco' },
+  { k: 'finita', n: 'Muro finito', d: 'Pittura, prese e placche', foto: 'finita' },
+  { k: 'arredata', n: 'Arredata', d: 'Il muro finito con i mobili', foto: 'arredata' },
+];
+const FM = k => FASI_MURO.find(x => x.k === k) || FASI_MURO[0];
+// nelle fasi a muro chiuso tubi e cavi si vedono in trasparenza (raggi X); false = nascosti come nella realtà
+const FASE_XRAY = false; // scelta di Torcio (06/12): nascosti
 const FLAT = new Set(['tappeto']);
 const ELEC = new Set(['elettrico', 'traccia', 'idraulico']);  // punti e linee sui muri
 const SUBS = { presa: ['Presa', 'P'], interruttore: ['Interruttore', 'I'], luce: ['Punto luce', 'L'], tv: ['Presa TV', 'TV'], derivazione: ['Scatola di derivazione', 'D'], quadro: ['Quadro elettrico', 'Q'] };
@@ -654,8 +677,11 @@ const S = {
   project: null, sel: null, tab: 'arredi', view: 'plan', vp: { s: .5, tx: 0, ty: 0 },
   photos: new Map(), urls: new Map(), pending: new Set(), removed: new Set(), gone: new Set(),
   dirty: false, status: 'loading', readOnly: false, baseUpdated: null, editSeq: 0, hadRemote: false,
-  conflict: null, calib: null, armed: null, ai: null, walls: 'low', collapsed: false, panelStale: false, retried: false,
+  conflict: null, calib: null, armed: null, ai: null, walls: 'low', collapsed: false, panelStale: false, retried: false, faseMuro: 'lavoro',
 };
+const FMK = () => S.faseMuro || 'lavoro';
+const grezzo = () => ['grezzo', 'tracce', 'impianti'].includes(FMK()); // blocchi a vista
+const chiuso = () => ['intonaco', 'finita', 'arredata'].includes(FMK()); // muro chiuso: impianti sotto
 const P = () => S.project;
 
 /* ================= elementi ================= */
@@ -1991,8 +2017,25 @@ function buildPhotoBox(g, it) {
   const mats = flat ? [side, side, pm, side, side, side] : [side, side, side, side, pm, side];
   const me = new THREE.Mesh(new THREE.BoxGeometry(it.w, h, it.d), mats); me.position.set(0, h / 2 + (flat ? .3 : 0), 0); me.castShadow = !flat; me.receiveShadow = true; g.add(me);
 }
+/* impianti secondo la fase del muro: scanalature, tubi e cavi posati, oppure in trasparenza a muro chiuso */
+const GROOVE = () => mat('#6B5547', 1);
+function groove(g, w, h, x, y) { B(g, w, h, .5, x, y, .2, GROOVE(), true); }
+function ghost(m) { if (!chiuso()) return m; const c = '#' + m.color.getHexString(); return mat(c, .9, 0, { transparent: true, opacity: .5, depthWrite: false }); }
+function buildPtPhase(g, it, H, kind) {
+  // tracce e impianti posati: scanalatura larga, nel secondo caso con dentro il tubo o il cavo e la scatola senza placca
+  const z = it.z || 0, top = Math.min(H, P().altezza), hb = it.h / 2 + 1, gw = kind === 'id' ? 7 : 6, f = FMK();
+  const down = it.tr === 'giu' || it.tr === 'entrambe', up = it.tr === 'su' || it.tr === 'entrambe';
+  const line = kind === 'id' ? mat('#1D6FD8', .5) : mat('#2A2D30', .8), box = kind === 'id' ? mat('#C9CCCF', .6) : mat('#3E6FB0', .7);
+  if (z <= H) groove(g, it.w + 4, it.h + 4, 0, z);
+  if (down && z - hb > 1) { const len = Math.min(z - hb, H); groove(g, gw, len, 0, len / 2); if (f === 'impianti') { C(g, 1.6, 1.6, len, 0, len / 2, .9, line, 10).castShadow = false; flowStrip(g, kind, len, 0, len / 2, 2.6, kind === 'id' && it.sub === 'scarico' ? Math.PI : 0); } }
+  if (up && z + hb < top) { const len = top - (z + hb); groove(g, gw, len, 0, z + hb + len / 2); if (f === 'impianti') { C(g, 1.6, 1.6, len, 0, z + hb + len / 2, .9, line, 10).castShadow = false; flowStrip(g, kind, len, 0, z + hb + len / 2, 2.6, kind === 'id' && it.sub === 'scarico' ? 0 : Math.PI); } }
+  if (f === 'impianti' && z <= H) B(g, it.w + 1, it.h + 1, 1.2, 0, z, .6, box, true);
+}
 function buildElec(g, it, H) {
-  const ink = mat('#16181A', .9), plate = mat('#F4F3EF', .5), z = it.z || 0, top = Math.min(H, P().altezza), lw = 2.2;
+  if (FMK() === 'grezzo') return;
+  if (FMK() === 'tracce' || FMK() === 'impianti') { buildPtPhase(g, it, H, 'el'); return; }
+  if (chiuso() && !FASE_XRAY && (it.tr || 'giu') !== 'nessuna') it = Object.assign({}, it, { tr: 'nessuna' });
+  const ink = ghost(mat('#16181A', .9)), plate = mat('#F4F3EF', .5), z = it.z || 0, top = Math.min(H, P().altezza), lw = 2.2;
   const hb = it.sub === 'luce' ? 6 : it.h / 2 + 1;
   if (z <= H) {
     if (it.sub === 'luce') {
@@ -2005,7 +2048,10 @@ function buildElec(g, it, H) {
   if (up && z + hb < top) { const len = top - (z + hb); B(g, lw, len, .4, 0, z + hb + len / 2, .25, ink, true); flowStrip(g, 'el', len, 0, z + hb + len / 2, .7, Math.PI); }
 }
 function buildIdro(g, it, H) {
-  const blue = mat('#1D6FD8', .5), ring = mat('#F4F3EF', .5), z = it.z || 0, top = Math.min(H, P().altezza), lw = 2.6, hb = it.h / 2 + 1;
+  if (FMK() === 'grezzo') return;
+  if (FMK() === 'tracce' || FMK() === 'impianti') { buildPtPhase(g, it, H, 'id'); return; }
+  if (chiuso() && !FASE_XRAY) it = Object.assign({}, it, { tr: 'nessuna' });
+  const blue = ghost(mat('#1D6FD8', .5)), ring = mat('#F4F3EF', .5), z = it.z || 0, top = Math.min(H, P().altezza), lw = 2.6, hb = it.h / 2 + 1;
   if (z <= H) { const a = C(g, it.w / 2 + 1.5, it.w / 2 + 1.5, 1, 0, z, .5, ring, 24); a.rotation.x = Math.PI / 2; a.castShadow = false; const b = C(g, it.w / 2 - .5, it.w / 2 - .5, 1.4, 0, z, .8, blue, 24); b.rotation.x = Math.PI / 2; b.castShadow = false; }
   const down = it.tr === 'giu' || it.tr === 'entrambe', up = it.tr === 'su' || it.tr === 'entrambe';
   // l'acqua arriva al punto; lo scarico se ne va
@@ -2013,7 +2059,15 @@ function buildIdro(g, it, H) {
   if (down && z - hb > 1) { const len = Math.min(z - hb, H); B(g, lw, len, .4, 0, len / 2, .25, blue, true); flowStrip(g, 'id', len, 0, len / 2, .8, away ? Math.PI : 0); }
   if (up && z + hb < top) { const len = top - (z + hb); B(g, lw, len, .4, 0, z + hb + len / 2, .25, blue, true); flowStrip(g, 'id', len, 0, z + hb + len / 2, .8, away ? 0 : Math.PI); }
 }
-function buildTraccia(g, it, H) { if ((it.z || 0) <= H) { B(g, it.w, 2.2, .4, 0, it.z || 0, .25, mat('#16181A', .9), true); flowStrip(g, 'el', it.w, 0, it.z || 0, .7, -Math.PI / 2); } }
+function buildTraccia(g, it, H) {
+  const z = it.z || 0, f = FMK(); if (z > H || f === 'grezzo' || (chiuso() && !FASE_XRAY)) return;
+  if (f === 'tracce' || f === 'impianti') {
+    groove(g, it.w, 6, 0, z);
+    if (f === 'impianti') { const cy = C(g, 1.6, 1.6, it.w, 0, z, .9, mat('#2A2D30', .8), 10); cy.rotation.z = Math.PI / 2; cy.castShadow = false; flowStrip(g, 'el', it.w, 0, z, 2.6, -Math.PI / 2); }
+    return;
+  }
+  B(g, it.w, 2.2, .4, 0, z, .25, ghost(mat('#16181A', .9)), true); flowStrip(g, 'el', it.w, 0, z, .7, -Math.PI / 2);
+}
 
 /* flusso animato: frecce gialle che scorrono sui cavi, blu sui tubi; verso = dove va la corrente o l'acqua */
 const FLOW_KEY = 'casa3d-flusso';
@@ -2101,9 +2155,45 @@ function jointMesh(j, H, mats) {
   const geo = new THREE.ExtrudeGeometry(new THREE.Shape(j.pts.map(q => new THREE.Vector2(q[0], -q[1]))), { depth: h, bevelEnabled: false });
   geo.rotateX(-Math.PI / 2); const m = new THREE.Mesh(geo, [mats[2], mats[0]]); m.position.y = j.z; m.castShadow = true; m.receiveShadow = true; return m;
 }
+// trama dei blocchi in laterizio e dell'intonaco grezzo, in cm reali
+function wallPhaseMat() {
+  const k = grezzo() ? 'blocchi' : FMK() === 'intonaco' ? 'intonaco' : null; if (!k) return null;
+  if (!T.floorMats.has('muro-' + k)) {
+    const rnd = rng(hash(k));
+    const tex = k === 'blocchi' ? canvasTex(512, 512, (g, w, h) => {
+      g.fillStyle = '#B9B2A6'; g.fillRect(0, 0, w, h); // malta
+      const rows = 4, cols = 4, bh = h / rows, bw = w / cols; // blocchi in laterizio 30 × 20 cm
+      for (let r = 0; r < rows; r++) for (let c = -1; c < cols + 1; c++) {
+        const x = c * bw + (r % 2 ? bw / 2 : 0), v = rnd() * 18 - 9;
+        g.fillStyle = `rgb(${190 + v},${104 + v * .6},${72 + v * .4})`; g.fillRect(x + 3, r * bh + 3, bw - 6, bh - 6);
+        for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(${rnd() > .5 ? '255,220,200' : '80,30,10'},${rnd() * .12})`; g.fillRect(x + 3 + rnd() * (bw - 6), r * bh + 3 + rnd() * (bh - 6), 3, 3); }
+      }
+    }, 120, 80) : canvasTex(512, 512, (g, w, h) => {
+      g.fillStyle = '#C3BEB5'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 7000; i++) { g.fillStyle = `rgba(${rnd() > .5 ? '235,232,226' : '95,90,84'},${.05 + rnd() * .1})`; g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2); }
+    }, 120, 120);
+    const m = new THREE.MeshStandardMaterial({ map: tex, roughness: .97 }); m.userData.shared = true; m.userData.tex = tex; T.floorMats.set('muro-' + k, m);
+  }
+  return T.floorMats.get('muro-' + k);
+}
+// coordinate della trama prese dal mondo: i blocchi continuano da un pezzo di muro all'altro
+function worldUV(g, rw, rh) {
+  g.updateMatrixWorld(true);
+  const v = new THREE.Vector3(), n = new THREE.Vector3(), nm = new THREE.Matrix3();
+  g.traverse(o => {
+    if (!o.isMesh || !o.geometry.attributes.uv || !o.geometry.attributes.normal) return;
+    const pos = o.geometry.attributes.position, nor = o.geometry.attributes.normal, uv = o.geometry.attributes.uv; nm.getNormalMatrix(o.matrixWorld);
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); n.fromBufferAttribute(nor, i).applyMatrix3(nm);
+      const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+      if (ay > ax && ay > az) uv.setXY(i, v.x / rw, v.z / rh); else if (ax > az) uv.setXY(i, v.z / rw, v.y / rh); else uv.setXY(i, v.x / rw, v.y / rh);
+    }
+    uv.needsUpdate = true;
+  });
+}
 function buildWalls(H) {
-  const g = new THREE.Group(), p = P(), t = p.spessore;
-  const side = mat('#F1F0EC', .95), cap = mat(tok('--wall'), .9);
+  const g = new THREE.Group(), p = P(), t = p.spessore, pm = wallPhaseMat();
+  const side = pm || mat('#F1F0EC', .95), cap = pm || mat(tok('--wall'), .9);
   const mats = [side, side, cap, side, side, side];
   if (LV().muri === false) return g;
   const ops = p.arredi.filter(o => OPENINGS.has(o.t));
@@ -2117,7 +2207,7 @@ function buildWalls(H) {
   for (const j of wallJoints(pw.concat(p.arredi.filter(it => it.t === 'muro' && vis(it))))) { const m = jointMesh(j, H, mats); if (m) g.add(m); }
   for (const it of p.arredi) {
     if (it.t !== 'muro' || !faseOk(it)) continue;
-    const wg = new THREE.Group(), sm = mat(it.c, .95), wm = [sm, sm, cap, sm, sm, sm], r = norm(it.rot), z = it.z || 0;
+    const wg = new THREE.Group(), sm = pm || mat(it.c, .95), wm = [sm, sm, cap, sm, sm, sm], r = norm(it.rot), z = it.z || 0;
     if (r % 90 === 0) {
       const o = r % 180 === 0 ? 'h' : 'v', along = o === 'h' ? it.x : it.y;
       const s = { o, c: o === 'h' ? it.y : it.x, a0: along - it.w / 2, a1: along + it.w / 2, t: it.d, z0: z, z1: z + it.h };
@@ -2133,6 +2223,7 @@ function buildWalls(H) {
     wg.position.set(it.x, 0, it.y); wg.userData.id = it.id;
     g.add(wg); T.items.set(it.id, wg);
   }
+  if (pm) { const td = pm.userData.tex.userData; worldUV(g, td.rw, td.rh); }
   addWallPhotos(g, H);
   return g;
 }
@@ -2144,8 +2235,9 @@ function rebuild3D() {
   T.scene.background = new THREE.Color(tok('--board'));
   const H = cam.mode === 'inside' || S.walls === 'high' ? p.altezza : Math.min(110, p.altezza);
   T.floors = [];
+  const rough = grezzo() || FMK() === 'intonaco'; // massetto finché il muro non è finito
   for (const r of p.stanze) {
-    const fm = floorMat(r.pav), tx = fm.userData.tex.userData;
+    const fm = floorMat(rough ? 'massetto' : r.pav), tx = fm.userData.tex.userData;
     let geo, m;
     if (isPoly(r)) {
       geo = new THREE.ShapeGeometry(new THREE.Shape(r.pts.map(q => new THREE.Vector2(q[0], -q[1]))));
@@ -2160,7 +2252,8 @@ function rebuild3D() {
   }
   T.items = new Map(); T.flowN = 0;
   T.wallsG = buildWalls(H); house.add(T.wallsG);
-  for (const it of p.arredi) { if (it.t === 'muro' || !vis(it)) continue; const o = buildItem(it, H); house.add(o); T.items.set(it.id, o); }
+  const senzaMobili = !['lavoro', 'arredata'].includes(FMK());
+  for (const it of p.arredi) { if (it.t === 'muro' || !vis(it) || (senzaMobili && layerOf(it) === 'arredi')) continue; const o = buildItem(it, H); house.add(o); T.items.set(it.id, o); }
   const b = bounds(false), cx = (b.x0 + b.x1) / 2, cz = (b.y0 + b.y1) / 2, size = Math.max(b.x1 - b.x0, b.y1 - b.y0, 400);
   const gg = new THREE.PlaneGeometry(size * 6, size * 6); gg.rotateX(-Math.PI / 2);
   const ground = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ color: tok('--ground'), roughness: 1 })); ground.position.set(cx, -.5, cz); ground.receiveShadow = true; house.add(ground);
@@ -2301,6 +2394,36 @@ function drawDrill3D() {
   }
   T.drillG = g; T.scene.add(g); drillMsg(drillText(R)); render3D();
 }
+/* scelta della fase del muro: schede con un disegnino, dalla prima (muro appena costruito) all'ultima */
+function faseThumb(k) {
+  const bricks = '<rect width="120" height="70" fill="#B9B2A6"/>' + [0, 1, 2, 3, 4].map(r => [-1, 0, 1, 2, 3].map(c => `<rect x="${c * 36 + (r % 2 ? 18 : 0) + 1.5}" y="${r * 14 + 1.5}" width="33" height="11" fill="#C06A48"/>`).join('')).join('');
+  const groove = '<rect x="54" y="0" width="8" height="46" fill="#6B5547"/><rect x="50" y="40" width="16" height="14" fill="#6B5547"/><rect x="0" y="22" width="50" height="7" fill="#6B5547"/>';
+  const pipes = '<rect x="56.5" y="0" width="3" height="42" fill="#2A2D30"/><rect x="0" y="24" width="52" height="3" fill="#2A2D30"/><rect x="52" y="42" width="12" height="10" fill="#3E6FB0"/><rect x="88" y="0" width="7" height="70" fill="#6B5547"/><rect x="90" y="0" width="3" height="70" fill="#1D6FD8"/><path d="M55 14l3-4 3 4M55 30l3-4 3 4" stroke="#FFD21F" stroke-width="1.6" fill="none"/><path d="M88.5 54l3-4 3 4M88.5 34l3-4 3 4" stroke="#38B6FF" stroke-width="1.6" fill="none"/>';
+  const plaster = c => `<rect width="120" height="70" fill="${c}"/>`;
+  const plate = '<rect x="51" y="41" width="14" height="12" rx="1.5" fill="#F4F3EF" stroke="#8C8C88"/>';
+  const floor = c => `<rect y="62" width="120" height="8" fill="${c}"/>`;
+  const sofa = '<rect x="10" y="40" width="44" height="22" rx="3" fill="#7D8B96"/><rect x="10" y="34" width="44" height="10" rx="3" fill="#6C7A85"/><rect x="74" y="30" width="30" height="32" fill="#B48A5E"/>';
+  const body = { lavoro: plaster('#F1F0EC') + '<rect x="57" y="0" width="2" height="42" fill="#16181A"/><rect x="91" y="0" width="2" height="70" fill="#1D6FD8"/>' + plate + floor('#C59A6B') + '<rect x="12" y="44" width="30" height="18" fill="#7D8B96" opacity=".55"/>',
+    grezzo: bricks + floor('#A9A6A0'), tracce: bricks + groove + '<rect x="88" y="0" width="7" height="70" fill="#6B5547"/>' + floor('#A9A6A0'), impianti: bricks + groove + pipes + floor('#A9A6A0'),
+    intonaco: plaster('#C3BEB5') + '<rect x="52" y="42" width="12" height="10" fill="#9E9990"/>' + floor('#A9A6A0'), finita: plaster('#F1F0EC') + plate + floor('#C59A6B'), arredata: plaster('#F1F0EC') + plate + floor('#C59A6B') + sofa }[k];
+  return `<svg viewBox="0 0 120 70" aria-hidden="true">${body}</svg>`;
+}
+function renderFasi() {
+  const pop = $('#fasiPop'), b = $('#btnFasi'); b.setAttribute('aria-expanded', String(!!S.fasiOpen));
+  $('#btnFasiTxt').textContent = FMK() === 'lavoro' ? 'Fasi' : FM(FMK()).n;
+  if (!S.fasiOpen) { pop.hidden = true; pop.innerHTML = ''; return; }
+  const nFoto = k => { const fm = FM(k); return fm.foto ? P().fogli.filter(f => f.fase === fm.foto && f.rett && f.foto).length : 0; };
+  pop.hidden = false;
+  pop.innerHTML = `<h4>Fasi del muro</h4><div class="fasi-grid">${FASI_MURO.map((x, i) => { const nf = nFoto(x.k);
+    return `<button class="fasi-card" data-act="faseMuro" data-v="${x.k}" aria-pressed="${FMK() === x.k}">${faseThumb(x.k)}<b>${i ? `<span class="n">${i}</span>` : ''}${esc(x.n)}</b><small>${esc(x.d)}${nf ? ` · ${nf} foto` : ''}</small></button>`; }).join('')}</div>
+    <div class="row-btns"><button class="btn sm" data-act="fasiMuro">Chiudi</button></div>`;
+}
+function setFaseMuro(k) {
+  S.faseMuro = FM(k).k; S.fasiOpen = false;
+  if (S.faseMuro !== 'lavoro' && cam.mode !== 'inside') S.walls = 'high';
+  T.dirty = true; renderFasi(); update3DTools(); render3D(); saveUI();
+  if (S.faseMuro !== 'lavoro') toast(FM(k).n + ': ' + FM(k).d.charAt(0).toLowerCase() + FM(k).d.slice(1));
+}
 function setDrill3D(on) {
   S.drill3d = on; T.drill = null;
   if (on && cam.mode !== 'inside' && S.walls !== 'high') { S.walls = 'high'; T.dirty = true; }
@@ -2331,7 +2454,7 @@ function update3DTools() {
   $('#btnWalls').hidden = inside; $('#btnWalls').setAttribute('aria-pressed', String(S.walls === 'high'));
   $('#btnTop').hidden = !inside; $('#btnFrame').hidden = inside;
   const bf = $('#btnFase'), att = P().fase === 'attuale'; bf.hidden = !P().arredi.some(i => i.st); bf.textContent = att ? 'Stato attuale' : 'Progetto finito'; bf.setAttribute('aria-pressed', String(att));
-  $('#btnDrill').setAttribute('aria-pressed', String(!!S.drill3d));
+  $('#btnDrill').setAttribute('aria-pressed', String(!!S.drill3d)); renderFasi();
   const bfl = $('#btnFlusso'); bfl.hidden = !P().arredi.some(i => ELEC.has(i.t) && vis(i)); bfl.setAttribute('aria-pressed', String(!!S.flusso));
   const cur = roomSel.value;
   roomSel.innerHTML = `<option value="">${inside ? 'Cambia stanza…' : 'Entra in…'}</option>` + P().stanze.map(r => `<option value="${r.id}">${esc(r.nome)}</option>`).join('');
@@ -2362,7 +2485,7 @@ function setView(v) {
     cv.hidden = false; glfail.hidden = true; resize3D();
     if (!T.framed) { frame3D(); T.framed = true; }
     T.dirty = true; update3DTools(); render3D();
-  } else { cv.hidden = true; glfail.hidden = true; hint3d.hidden = true; if (S.drill3d) { S.drill3d = false; T.drill = null; drillMsg(); } requestDraw(); }
+  } else { cv.hidden = true; glfail.hidden = true; hint3d.hidden = true; if (S.drill3d) { S.drill3d = false; T.drill = null; drillMsg(); } if (S.fasiOpen) { S.fasiOpen = false; renderFasi(); } requestDraw(); }
   updateScaleBar(); updateEmpty();
 }
 
@@ -2673,7 +2796,7 @@ document.getElementById('app').addEventListener('click', e => {
     case 'rot': if (sel && sel.k === 'item') { sel.o.rot = norm(sel.o.rot + +b.dataset.v); if (OPENINGS.has(sel.o.t)) snapOpening(sel.o); changed(); syncFields(sel.o); renderPanel(true); } break;
     case 'flip': if (sel && sel.k === 'item') { sel.o.specchio = !sel.o.specchio; changed(); } break;
     case 'color': if (sel && sel.k === 'item') { sel.o.c = b.dataset.v; changed(); renderPanel(true); } break;
-    case 'livelli': S.livOpen = !S.livOpen; renderLiv(); break;
+    case 'livelli': S.livOpen = !S.livOpen; if (S.livOpen && S.fasiOpen) { S.fasiOpen = false; renderFasi(); } renderLiv(); break;
     case 'preset': applyPreset(b.dataset.v); break;
     case 'metro': setMetro(!S.metroOn); break;
     case 'metroOff': setMetro(false); break;
@@ -2753,6 +2876,8 @@ document.getElementById('app').addEventListener('click', e => {
     case 'frame': frame3D(); break;
     case 'flusso': setFlusso(!S.flusso); break;
     case 'drill3d': setDrill3D(!S.drill3d); break;
+    case 'fasiMuro': S.fasiOpen = !S.fasiOpen; if (S.fasiOpen && S.livOpen) { S.livOpen = false; renderLiv(); } renderFasi(); break;
+    case 'faseMuro': setFaseMuro(b.dataset.v); break;
   }
 });
 roomSel.addEventListener('change', () => { if (roomSel.value) enterRoom(roomSel.value); });
@@ -2955,10 +3080,18 @@ function faceButtons(keys) {
 }
 
 /* ---------- 3D: la foto scelta sopra la parete ---------- */
+// nella fase scelta: su ogni parete la foto più recente di quella fase (raddrizzata); altrimenti quella scelta a mano
+function wallPhotoMap() {
+  const p = P(), fm = FM(FMK());
+  if (FMK() === 'lavoro') return p.pareti3d;
+  const out = {}; if (!fm.foto) return out;
+  for (const f of p.fogli) if (f.fase === fm.foto && f.rett && f.foto) { const o = out[f.par] && p.fogli.find(x => x.id === out[f.par]); if (!o || String(f.data || '') >= String(o.data || '')) out[f.par] = f.id; }
+  return out;
+}
 function addWallPhotos(g, H) {
   if (LV().foto === false) return;
   const p = P();
-  for (const [key, sid] of Object.entries(p.pareti3d)) {
+  for (const [key, sid] of Object.entries(wallPhotoMap())) {
     const sh = p.fogli.find(f => f.id === sid && f.par === key); if (!sh || !sh.foto || !sh.rett) continue;
     const F = wallFace(key); if (!F || F.off) continue;
     const url = photoURL(sh.foto);
@@ -3834,7 +3967,7 @@ function useDraft(d) {
 async function loadPendingBlobs() {
   for (const k of S.pending) if (!S.photos.has(k)) { const b = await IDB.get('blobs', k); if (b) S.photos.set(k, b); }
 }
-function uiState() { return { view: S.view, tab: S.tab, sel: S.sel, vp: S.vp, walls: S.walls }; }
+function uiState() { return { view: S.view, tab: S.tab, sel: S.sel, vp: S.vp, walls: S.walls, faseMuro: S.faseMuro }; }
 function saveUI() { try { sessionStorage.setItem('casa3d-ui', JSON.stringify(uiState())); } catch (e) {} }
 function readUI() { try { return JSON.parse(sessionStorage.getItem('casa3d-ui') || 'null'); } catch (e) { return null; } }
 window.addEventListener('pagehide', saveUI);
@@ -3861,7 +3994,7 @@ async function enter(remote, draft, ui) {
   resetHistory();
   $('#projName').textContent = P().nome; updElecBtns();
   if (ui) {
-    if (ui.tab) S.tab = ui.tab; if (ui.walls) S.walls = ui.walls;
+    if (ui.tab) S.tab = ui.tab; if (ui.walls) S.walls = ui.walls; if (ui.faseMuro && FASI_MURO.some(x => x.k === ui.faseMuro)) S.faseMuro = ui.faseMuro;
     if (ui.sel && (ui.sel.k === 'item' ? itemById(ui.sel.id) : roomById(ui.sel.id))) S.sel = ui.sel;
   }
   setStatus(S.dirty ? 'dirty' : remote ? 'saved' : 'local');
