@@ -103,7 +103,7 @@ button{touch-action:manipulation}
 .joy{position:absolute;left:18px;bottom:40px;z-index:3;width:112px;height:112px;border-radius:50%;background:rgb(255 255 255 / .55);border:1.5px solid var(--rule);box-shadow:var(--shadow);touch-action:none;backdrop-filter:blur(4px)}
 .joy::after{content:"Cammina";position:absolute;left:0;right:0;bottom:-20px;text-align:center;font-size:11.5px;font-weight:600;color:var(--ink-2)}
 .joy-k{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:var(--ink);opacity:.82;pointer-events:none}
-@media (max-width:600px){.tools-3d{gap:5px}.tools-3d .tool{padding:0 8px;font-size:12.5px;min-height:34px;gap:4px}.tools-3d .tool svg{width:15px;height:15px}.tools-3d .tool select{max-width:30vw;font-size:12.5px}.joy{width:96px;height:96px}}
+@media (max-width:600px){.pop .fasi-grid{grid-template-columns:repeat(3,1fr);gap:6px}.pop .fasi-card{padding:4px;gap:2px}.pop .fasi-card small{display:none}.pop .fasi-card b{font-size:11.5px}.pop .fasi-card .n{width:15px;height:15px;font-size:10px;margin-right:3px}.pop.fasi-pop{padding:8px}.tools-3d{gap:5px}.tools-3d .tool{padding:0 8px;font-size:12.5px;min-height:34px;gap:4px}.tools-3d .tool svg{width:15px;height:15px}.tools-3d .tool select{max-width:30vw;font-size:12.5px}.joy{width:96px;height:96px}}
 .hint3d.joyon{left:136px}
 .pop.fasi-pop{width:min(560px,calc(100% - 20px))}
 .fasi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
@@ -2040,6 +2040,7 @@ function buildPtPhase(g, it, H, kind) {
 function buildElec(g, it, H) {
   if (FMK() === 'grezzo') return;
   if (FMK() === 'tracce' || FMK() === 'impianti') { buildPtPhase(g, it, H, 'el'); return; }
+  if (FMK() === 'intonaco') { if ((it.z || 0) <= H) B(g, it.w + 1, it.h + 1, .5, 0, it.z || 0, .25, mat('#9E9990', .9), true); return; } // solo le scatole a filo, senza placche
   if (chiuso() && !FASE_XRAY && (it.tr || 'giu') !== 'nessuna') it = Object.assign({}, it, { tr: 'nessuna' });
   const ink = ghost(mat('#16181A', .9)), plate = mat('#F4F3EF', .5), z = it.z || 0, top = Math.min(H, P().altezza), lw = 2.2;
   const hb = it.sub === 'luce' ? 6 : it.h / 2 + 1;
@@ -2056,6 +2057,7 @@ function buildElec(g, it, H) {
 function buildIdro(g, it, H) {
   if (FMK() === 'grezzo') return;
   if (FMK() === 'tracce' || FMK() === 'impianti') { buildPtPhase(g, it, H, 'id'); return; }
+  if (FMK() === 'intonaco') { if ((it.z || 0) <= H) B(g, it.w + 1, it.h + 1, .5, 0, it.z || 0, .25, mat('#9E9990', .9), true); return; }
   if (chiuso() && !FASE_XRAY) it = Object.assign({}, it, { tr: 'nessuna' });
   const blue = ghost(mat('#1D6FD8', .5)), ring = mat('#F4F3EF', .5), z = it.z || 0, top = Math.min(H, P().altezza), lw = 2.6, hb = it.h / 2 + 1;
   if (z <= H) { const a = C(g, it.w / 2 + 1.5, it.w / 2 + 1.5, 1, 0, z, .5, ring, 24); a.rotation.x = Math.PI / 2; a.castShadow = false; const b = C(g, it.w / 2 - .5, it.w / 2 - .5, 1.4, 0, z, .8, blue, 24); b.rotation.x = Math.PI / 2; b.castShadow = false; }
@@ -2065,14 +2067,24 @@ function buildIdro(g, it, H) {
   if (down && z - hb > 1) { const len = Math.min(z - hb, H); B(g, lw, len, .4, 0, len / 2, .25, blue, true); flowStrip(g, 'id', len, 0, len / 2, .8, away ? Math.PI : 0); }
   if (up && z + hb < top) { const len = top - (z + hb); B(g, lw, len, .4, 0, z + hb + len / 2, .25, blue, true); flowStrip(g, 'id', len, 0, z + hb + len / 2, .8, away ? 0 : Math.PI); }
 }
+// verso della corrente in una traccia orizzontale: verso la presa o l'interruttore attaccato a un capo; se non c'è, niente frecce
+function tracciaDir(it) {
+  const [ux, uy] = rotPt(it.w / 2, 0, it.rot);
+  for (const p of P().arredi) {
+    if (p.t !== 'elettrico' || Math.abs((p.z || 0) - (it.z || 0)) > 12) continue;
+    if (Math.hypot(p.x - (it.x + ux), p.y - (it.y + uy)) < 15) return -Math.PI / 2; // capo a destra (+x locale)
+    if (Math.hypot(p.x - (it.x - ux), p.y - (it.y - uy)) < 15) return Math.PI / 2;
+  }
+  return null;
+}
 function buildTraccia(g, it, H) {
-  const z = it.z || 0, f = FMK(); if (z > H || f === 'grezzo' || (chiuso() && !FASE_XRAY)) return;
+  const z = it.z || 0, f = FMK(), dir = tracciaDir(it), flow = (len, y, off) => { if (dir != null) flowStrip(g, 'el', len, 0, y, off, dir); }; if (z > H || f === 'grezzo' || (chiuso() && !FASE_XRAY)) return;
   if (f === 'tracce' || f === 'impianti') {
     groove(g, it.w, 6, 0, z);
-    if (f === 'impianti') { const cy = C(g, 1.6, 1.6, it.w, 0, z, .9, mat('#2A2D30', .8), 10); cy.rotation.z = Math.PI / 2; cy.castShadow = false; flowStrip(g, 'el', it.w, 0, z, 2.6, -Math.PI / 2); }
+    if (f === 'impianti') { const cy = C(g, 1.6, 1.6, it.w, 0, z, .9, mat('#2A2D30', .8), 10); cy.rotation.z = Math.PI / 2; cy.castShadow = false; flow(it.w, z, 2.6); }
     return;
   }
-  B(g, it.w, 2.2, .4, 0, z, .25, ghost(mat('#16181A', .9)), true); flowStrip(g, 'el', it.w, 0, z, .7, -Math.PI / 2);
+  B(g, it.w, 2.2, .4, 0, z, .25, ghost(mat('#16181A', .9)), true); flow(it.w, z, .7);
 }
 
 /* flusso animato: frecce gialle che scorrono sui cavi, blu sui tubi; verso = dove va la corrente o l'acqua */
@@ -2374,7 +2386,7 @@ function drillTap3D(h) {
   const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
   if (Math.abs(n.y) > .5) { drillMsg('<p>Tocca la parete del muro, non la sua cima.</p>'); return; }
   const fa = faceAt(h.point.x, h.point.z, n.x, n.z);
-  if (!fa) { drillMsg('<p>Non riconosco questa parete: tocca un po’ più al centro.</p>'); return; }
+  if (!fa) { drillMsg('<p>Tocca il muro dall’interno di una stanza.</p>'); return; }
   T.drill = { key: fa.F.key, f: fa.q.f, z: h.point.y - fa.F.z0 };
   drawDrill3D();
 }
@@ -2483,7 +2495,14 @@ function walkTick(now) {
   walk.raf = busy ? requestAnimationFrame(walkTick) : 0; if (!busy) walk.t = 0;
 }
 function walkGo() { if (!walk.raf && T.ok) { walk.t = 0; walk.raf = requestAnimationFrame(walkTick); } }
-function walkTo(x, z) { walk.to = { x, z }; if (reduceMotion) { walkMove(x - cam.pos.x, z - cam.pos.z); walk.to = null; render3D(); return; } walkGo(); }
+function walkTo(x, z) {
+  walk.to = { x, z };
+  if (reduceMotion) { // subito, ma a piccoli passi: ci si ferma al primo muro
+    for (let i = 0; i < 400; i++) { const dx = x - cam.pos.x, dz = z - cam.pos.z, d = Math.hypot(dx, dz); if (d < 2) break; const st = Math.min(d, 10); if (!walkMove(dx / d * st, dz / d * st)) break; }
+    walk.to = null; render3D(); return;
+  }
+  walkGo();
+}
 (function bindWalk() {
   const joy = $('#joy'), kn = $('#joyK'); let id = null;
   const set = e => { const r = joy.getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
@@ -3265,15 +3284,16 @@ function fvView() {
 function fvFit(F, W, H) { const s = Math.min((W - 56) / F.L, (H - 44) / F.H); return { s, tx: (W - F.L * s) / 2 + 8, ty: (H - F.H * s) / 2 - 6 }; }
 const fvToS = (vp, F, f, z) => [vp.tx + f * vp.s, vp.ty + (F.H - z) * vp.s];
 const fvToW = (vp, F, x, y) => ({ f: (x - vp.tx) / vp.s, z: F.H - (y - vp.ty) / vp.s });
-function fvPoints(F) {
+// back: anche tubi e cavi sull'altra faccia dello stesso muro (servono a «Dove forare?», non al disegno)
+function fvPoints(F, back) {
   const out = [];
   for (const it of P().arredi) {
     if (!ELEC.has(it.t) && !OPENINGS.has(it.t)) continue;
     const q = F.toF(it.x, it.y);
     if (OPENINGS.has(it.t)) { if (!F.ortho || Math.abs(q.d + F.t / 2) > F.t / 2 + 3) continue; const horiz = norm(it.rot) % 180 === 0; if (horiz !== (F.o === 'h')) continue; }
-    else if (Math.abs(q.d) > 3) continue;
+    else if (Math.abs(q.d) > 3 && !(back && q.d < 0 && q.d >= -(F.t + 3))) continue;
     if (q.f < -2 || q.f > F.L + 2) continue;
-    out.push({ it, f: q.f, z: (it.z || 0) - F.z0 });
+    out.push({ it, f: q.f, z: (it.z || 0) - F.z0, back: !OPENINGS.has(it.t) && Math.abs(q.d) > 3 });
   }
   return out;
 }
@@ -3282,22 +3302,28 @@ function fvPoints(F) {
 const DRILL = { v: 10, h: 15, box: 10, ap: 5, bordo: 5 };
 function drillZones(F) {
   const out = [];
-  for (const { it, f, z } of fvPoints(F)) {
+  for (const { it, f, z, back } of fvPoints(F, true)) {
+    const n0 = out.length;
     if (OPENINGS.has(it.t)) { out.push({ f0: f - it.w / 2 - DRILL.ap, f1: f + it.w / 2 + DRILL.ap, z0: z - DRILL.ap, z1: z + it.h + DRILL.ap, it, k: 'ap' }); continue; }
     if (it.t === 'traccia') { out.push({ f0: f - it.w / 2 - DRILL.v, f1: f + it.w / 2 + DRILL.v, z0: z - DRILL.h, z1: z + DRILL.h, it, k: 'tr' }); continue; }
     const hw = it.w / 2 + DRILL.box, hb = it.h / 2 + DRILL.box;
     out.push({ f0: f - hw, f1: f + hw, z0: z - hb, z1: z + hb, it, k: 'pt' });
     if (it.tr === 'giu' || it.tr === 'entrambe') out.push({ f0: f - DRILL.v, f1: f + DRILL.v, z0: -1, z1: z, it, k: 'giu' });
     if (it.tr === 'su' || it.tr === 'entrambe') out.push({ f0: f - DRILL.v, f1: f + DRILL.v, z0: z, z1: F.H + 1, it, k: 'su' });
+    if (back) for (let i = n0; i < out.length; i++) out[i].back = true;
   }
   return out;
 }
 const drillIn = (Z, f, z) => Z.find(r => f >= r.f0 && f <= r.f1 && z >= r.z0 && z <= r.z1) || null;
 function drillWhat(r) {
+  const w = drillWhat1(r);
+  return r.back ? 'dall’altra parte del muro ' + w.replace(/^sei troppo vicino a /, 'c’è ') : w;
+}
+function drillWhat1(r) {
   const it = r.it;
   if (r.k === 'ap') return 'qui c’è ' + (it.t === 'porta' ? 'una porta' : 'una finestra');
   if (r.k === 'tr') return 'passa una traccia orizzontale a ' + fmt(it.z) + ' cm da terra';
-  const nome = (ptKind(it) || 'punto').toLowerCase() + ' ' + ptSym(it) + fmt(it.z), tubo = it.t === 'idraulico' ? 'il tubo' : 'il cavo';
+  const k0 = ptKind(it) || 'punto', nome = k0.charAt(0).toLowerCase() + k0.slice(1) + ' ' + ptSym(it) + fmt(it.z), tubo = it.t === 'idraulico' ? 'il tubo' : 'il cavo';
   if (r.k === 'pt') return 'sei troppo vicino a ' + nome;
   return 'passa ' + tubo + ' di ' + nome + (r.k === 'giu' ? ', che scende verso il pavimento' : ', che sale verso il soffitto');
 }
