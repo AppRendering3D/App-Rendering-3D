@@ -49,6 +49,7 @@
         '<ul><li>Prese, interruttori, luci e attacchi dell’acqua si aggiungono da <b>Arredi</b>.</li>' +
         '<li>La sigla è il tipo più l’altezza da terra in cm: <b>P40</b> è una presa a 40 cm.</li>' +
         '<li>La scheda <b>Impianto</b> li elenca per stanza e per tipo; tocca una riga per trovarli sulla pianta. <b>Copia l’elenco</b> per mandarlo all’elettricista.</li>' +
+        '<li>Se una traccia o la linea di un punto passa dentro una porta o una finestra, toccandola compare <b>Controlla</b>: nella realtà lì non può stare, correggi altezza o posizione.</li>' +
         '<li><b>Non forare</b>: se un mobile copre un punto o una traccia, il mobile diventa arancione e il punto ha un cerchio rosso.</li>' +
         '<li><b>Flusso</b> (nel 3D): le frecce gialle mostrano la corrente nei cavi, quelle blu l’acqua nei tubi, nel verso in cui scorrono (lo scarico va verso il basso). Tocca <b>Flusso</b> per spegnerle o riaccenderle.</li>' +
         '<li><b>Dove forare?</b> (nel 3D, oppure nelle foto di una parete): tocchi il punto del muro dove vorresti forare. Le fasce rosse sono dove passano tubi e cavi (10 cm per lato dalle tracce verticali, 15 cm sopra e sotto quelle orizzontali). Se lì non si può, il punto verde è il posto libero più vicino. È una stima: prima di forare passa comunque un cercatore di cavi.</li></ul>' },

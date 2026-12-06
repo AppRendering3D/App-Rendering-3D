@@ -2691,6 +2691,24 @@ function organizerHTML() {
   o += `<p class="note">La sigla è il tipo più l'altezza da terra in cm: P40 è una presa a 40 cm. Tocca una riga per trovarla nella pianta.</p>`;
   return o;
 }
+// una traccia (o la linea di un punto) che passa nel vano di una porta o finestra: nella realtà non può essere lì
+function nelVano(it) {
+  const H = P().altezza, z = it.z || 0;
+  for (const o of P().arredi) {
+    if (!OPENINGS.has(o.t)) continue;
+    const t = (o.d || P().spessore) / 2 + 5, loc = (x, y) => rotPt(x - o.x, y - o.y, -o.rot), oz0 = o.z || 0, oz1 = oz0 + o.h;
+    if (it.t === 'traccia') {
+      const [ux, uy] = rotPt(it.w / 2, 0, it.rot), a = loc(it.x - ux, it.y - uy), b = loc(it.x + ux, it.y + uy);
+      if (Math.abs(a[1]) > t || Math.abs(b[1]) > t || z <= oz0 || z >= oz1) continue;
+      if (Math.min(a[0], b[0]) < o.w / 2 && Math.max(a[0], b[0]) > -o.w / 2) return o;
+    } else if (isPt(it)) {
+      const q = loc(it.x, it.y); if (Math.abs(q[1]) > t || Math.abs(q[0]) >= o.w / 2) continue;
+      const down = it.tr === 'giu' || it.tr === 'entrambe', up = it.tr === 'su' || it.tr === 'entrambe';
+      if ((z > oz0 && z < oz1) || (down && oz0 < z) || (up && oz1 > z && oz0 < H)) return o;
+    }
+  }
+  return null;
+}
 function elecHTML(it) {
   const tr = it.t === 'traccia';
   let o = `<div class="ed-head"><div class="ed-kind">${tr ? 'Traccia' : esc(ptKind(it))}<b>${esc(it.n)}</b></div><button class="icon-btn" data-act="desel" aria-label="Chiudi">${I.x}</button></div><div class="pb">`;
@@ -2700,6 +2718,8 @@ function elecHTML(it) {
     o += `<div class="fields two">${numField('f-z', 'Altezza da terra', 'z', fmt(it.z))}${numField('f-w', 'Larghezza scatola', 'w', fmt(it.w))}</div>`;
     o += `<div class="field"><label for="f-tr">Traccia nel muro</label><select id="f-tr" class="select" data-f="tr">${Object.entries(TRACCE).map(([k, v]) => `<option value="${k}"${it.tr === k ? ' selected' : ''}>${v}</option>`).join('')}</select></div>`;
   } else o += `<div class="fields two">${numField('f-w', 'Lunghezza', 'w', fmt(it.w))}${numField('f-z', 'Altezza da terra', 'z', fmt(it.z))}</div>`;
+  const vano = nelVano(it);
+  if (vano) o += `<div class="nf-box"><p><b>Controlla:</b> ${tr ? 'questa traccia' : 'questo punto o la sua traccia'} passa nel vano di ${esc(vano.n.toLowerCase())}, dove nella realtà non può stare. Correggi l’altezza o la posizione.</p></div>`;
   const covd = coverIndex().get(it.id);
   if (covd) o += `<div class="nf-box"><p><b>Non forare:</b> ${covd.some(c => c.kind === 'copre') ? 'è coperto da' : 'la sua traccia passa dietro a'} ${esc(covd.map(c => c.it.n).join(', '))}.</p></div>`;
   o += `<p class="note">Trascinalo lungo il muro: si aggancia alla parete più vicina. Nel 3D la linea ${it.t === 'idraulico' ? 'blu' : 'nera'} è la traccia: lì sotto passano ${it.t === 'idraulico' ? 'i tubi dell\'acqua' : 'i tubi dei fili'}, non forare.</p>`;
