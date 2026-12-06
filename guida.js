@@ -47,7 +47,8 @@
         '<ul><li>Prese, interruttori, luci e attacchi dell’acqua si aggiungono da <b>Arredi</b>.</li>' +
         '<li>La sigla è il tipo più l’altezza da terra in cm: <b>P40</b> è una presa a 40 cm.</li>' +
         '<li>La scheda <b>Impianto</b> li elenca per stanza e per tipo; tocca una riga per trovarli sulla pianta. <b>Copia l’elenco</b> per mandarlo all’elettricista.</li>' +
-        '<li><b>Non forare</b>: se un mobile copre un punto o una traccia, il mobile diventa arancione e il punto ha un cerchio rosso.</li></ul>' },
+        '<li><b>Non forare</b>: se un mobile copre un punto o una traccia, il mobile diventa arancione e il punto ha un cerchio rosso.</li>' +
+        '<li><b>Flusso</b> (nel 3D): le frecce gialle mostrano la corrente nei cavi, quelle blu l’acqua nei tubi, nel verso in cui scorrono (lo scarico va verso il basso). Tocca <b>Flusso</b> per spegnerle o riaccenderle.</li></ul>' },
       { id: 'voce', t: 'Comandi a voce', html:
         '<p>Tocca il <b>microfono</b> sul foglio di lavoro e parla, per esempio:</p>' +
         '<ul><li>«aggiungi una presa a 110 cm sul muro della cucina verso il soggiorno»</li>' +

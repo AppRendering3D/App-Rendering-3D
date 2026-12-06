@@ -345,6 +345,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
         <label class="tool" for="roomSel"><span class="sr">Entra in una stanza</span><select id="roomSel"><option value="">Entra in…</option></select></label>
         <button class="tool" data-act="exitInside" id="btnTop" hidden>Vista dall'alto</button>
         <button class="tool liv-btn" data-act="livelli" aria-pressed="false">Livelli</button>
+        <button class="tool" data-act="flusso" id="btnFlusso" aria-pressed="true" title="Corrente e acqua che scorrono" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9c3-3 5 3 8 0s5 3 8 0M4 15c3-3 5 3 8 0s5 3 8 0"/></svg>Flusso</button>
         <button class="tool" data-act="frame" id="btnFrame">Centra</button>
         <button class="tool" data-act="shot" id="btnShot" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Immagine</button>
       </div>
@@ -1995,17 +1996,57 @@ function buildElec(g, it, H) {
     } else { B(g, it.w + 2.4, it.h + 2.4, .8, 0, z, .4, ink, true); B(g, it.w - 1, it.h - 1, 1.1, 0, z, .6, plate, true); }
   }
   const down = it.tr === 'giu' || it.tr === 'entrambe', up = it.tr === 'su' || it.tr === 'entrambe';
-  if (down && z - hb > 1) { const len = Math.min(z - hb, H); B(g, lw, len, .4, 0, len / 2, .25, ink, true); }
-  if (up && z + hb < top) { const len = top - (z + hb); B(g, lw, len, .4, 0, z + hb + len / 2, .25, ink, true); }
+  if (down && z - hb > 1) { const len = Math.min(z - hb, H); B(g, lw, len, .4, 0, len / 2, .25, ink, true); flowStrip(g, 'el', len, 0, len / 2, .7, 0); }
+  if (up && z + hb < top) { const len = top - (z + hb); B(g, lw, len, .4, 0, z + hb + len / 2, .25, ink, true); flowStrip(g, 'el', len, 0, z + hb + len / 2, .7, Math.PI); }
 }
 function buildIdro(g, it, H) {
   const blue = mat('#1D6FD8', .5), ring = mat('#F4F3EF', .5), z = it.z || 0, top = Math.min(H, P().altezza), lw = 2.6, hb = it.h / 2 + 1;
   if (z <= H) { const a = C(g, it.w / 2 + 1.5, it.w / 2 + 1.5, 1, 0, z, .5, ring, 24); a.rotation.x = Math.PI / 2; a.castShadow = false; const b = C(g, it.w / 2 - .5, it.w / 2 - .5, 1.4, 0, z, .8, blue, 24); b.rotation.x = Math.PI / 2; b.castShadow = false; }
   const down = it.tr === 'giu' || it.tr === 'entrambe', up = it.tr === 'su' || it.tr === 'entrambe';
-  if (down && z - hb > 1) { const len = Math.min(z - hb, H); B(g, lw, len, .4, 0, len / 2, .25, blue, true); }
-  if (up && z + hb < top) { const len = top - (z + hb); B(g, lw, len, .4, 0, z + hb + len / 2, .25, blue, true); }
+  // l'acqua arriva al punto; lo scarico se ne va
+  const away = it.sub === 'scarico';
+  if (down && z - hb > 1) { const len = Math.min(z - hb, H); B(g, lw, len, .4, 0, len / 2, .25, blue, true); flowStrip(g, 'id', len, 0, len / 2, .8, away ? Math.PI : 0); }
+  if (up && z + hb < top) { const len = top - (z + hb); B(g, lw, len, .4, 0, z + hb + len / 2, .25, blue, true); flowStrip(g, 'id', len, 0, z + hb + len / 2, .8, away ? 0 : Math.PI); }
 }
-function buildTraccia(g, it, H) { if ((it.z || 0) <= H) B(g, it.w, 2.2, .4, 0, it.z || 0, .25, mat('#16181A', .9), true); }
+function buildTraccia(g, it, H) { if ((it.z || 0) <= H) { B(g, it.w, 2.2, .4, 0, it.z || 0, .25, mat('#16181A', .9), true); flowStrip(g, 'el', it.w, 0, it.z || 0, .7, -Math.PI / 2); } }
+
+/* flusso animato: frecce gialle che scorrono sui cavi, blu sui tubi; verso = dove va la corrente o l'acqua */
+const FLOW_KEY = 'casa3d-flusso';
+S.flusso = (() => { try { return localStorage.getItem(FLOW_KEY) !== '0'; } catch (e) { return true; } })();
+function flowMat(kind) {
+  const k = 'flow-' + kind; if (T.mats.has(k)) return T.mats.get(k);
+  const col = kind === 'el' ? '#FFD21F' : '#38B6FF';
+  const tex = canvasTex(64, 64, (g, w, h) => {
+    g.lineJoin = 'round'; g.lineCap = 'round'; g.beginPath(); g.moveTo(12, 46); g.lineTo(32, 24); g.lineTo(52, 46);
+    g.strokeStyle = 'rgba(10,14,18,.6)'; g.lineWidth = 17; g.stroke(); g.strokeStyle = col; g.lineWidth = 10; g.stroke();
+  });
+  const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide }); m.userData.shared = true;
+  T.mats.set(k, m); return m;
+}
+// striscia di frecce davanti alla linea (frecce verso l'alto se rotZ = 0)
+function flowStrip(g, kind, len, x, y, z, rotZ) {
+  if (!S.flusso || len < 4) return;
+  const geo = new THREE.PlaneGeometry(kind === 'el' ? 7 : 8, len), uv = geo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * len / 16);
+  const me = new THREE.Mesh(geo, flowMat(kind)); me.position.set(x, y, z); me.rotation.z = rotZ; me.renderOrder = 2; g.add(me);
+  T.flowN = (T.flowN || 0) + 1;
+}
+function flowTick(now) {
+  if (!S.flusso || S.view !== '3d' || !T.ok || !T.flowN || document.hidden) { T.flowRaf = 0; T.flowT = 0; return; }
+  if (!T.flowT || now - T.flowT >= 33) { // circa 30 volte al secondo: basta e consuma meno batteria
+    const dt = T.flowT ? Math.min(.1, (now - T.flowT) / 1000) : 0; T.flowT = now;
+    for (const k of ['el', 'id']) { const m = T.mats.get('flow-' + k); if (m) m.map.offset.y = (m.map.offset.y - dt * 1.4) % 1; }
+    if (!T.raf) { if (T.dirty) rebuild3D(); applyCam(); T.renderer.render(T.scene, T.camera); }
+  }
+  T.flowRaf = requestAnimationFrame(flowTick);
+}
+function flowStart() { if (T.flowRaf || reduceMotion || !S.flusso || S.view !== '3d' || !T.ok || !T.flowN) return; T.flowT = 0; T.flowRaf = requestAnimationFrame(flowTick); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) flowStart(); });
+function setFlusso(on) {
+  S.flusso = on; try { localStorage.setItem(FLOW_KEY, on ? '1' : '0'); } catch (e) {}
+  T.dirty = true; update3DTools(); render3D();
+  toast(on ? 'Flusso acceso: corrente gialla nei cavi, acqua blu nei tubi' : 'Flusso spento');
+}
 function buildItem(it, H) {
   const root = new THREE.Group(), g = new THREE.Group(); root.add(g);
   if (OPENINGS.has(it.t)) g.add(buildOpening(it, H));
@@ -2112,7 +2153,7 @@ function rebuild3D() {
     }
     m.receiveShadow = true; m.userData.room = r.id; house.add(m); T.floors.push(m);
   }
-  T.items = new Map();
+  T.items = new Map(); T.flowN = 0;
   house.add(buildWalls(H));
   for (const it of p.arredi) { if (it.t === 'muro' || !vis(it)) continue; const o = buildItem(it, H); house.add(o); T.items.set(it.id, o); }
   const b = bounds(false), cx = (b.x0 + b.x1) / 2, cz = (b.y0 + b.y1) / 2, size = Math.max(b.x1 - b.x0, b.y1 - b.y0, 400);
@@ -2122,6 +2163,7 @@ function rebuild3D() {
   const sc = sun.shadow.camera, ext = size * .9; sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.near = 10; sc.far = size * 5; sc.updateProjectionMatrix();
   updateHelper(true);
   if (S.view === '3d') update3DTools();
+  flowStart();
 }
 function updateHelper(noRender) {
   if (!T.ok) return;
@@ -2225,6 +2267,7 @@ function update3DTools() {
   $('#btnWalls').hidden = inside; $('#btnWalls').setAttribute('aria-pressed', String(S.walls === 'high'));
   $('#btnTop').hidden = !inside; $('#btnFrame').hidden = inside;
   const bf = $('#btnFase'), att = P().fase === 'attuale'; bf.hidden = !P().arredi.some(i => i.st); bf.textContent = att ? 'Stato attuale' : 'Progetto finito'; bf.setAttribute('aria-pressed', String(att));
+  const bfl = $('#btnFlusso'); bfl.hidden = !P().arredi.some(i => ELEC.has(i.t) && vis(i)); bfl.setAttribute('aria-pressed', String(!!S.flusso));
   const cur = roomSel.value;
   roomSel.innerHTML = `<option value="">${inside ? 'Cambia stanza…' : 'Entra in…'}</option>` + P().stanze.map(r => `<option value="${r.id}">${esc(r.nome)}</option>`).join('');
   if (cur && roomById(cur)) roomSel.value = cur;
@@ -2643,6 +2686,7 @@ document.getElementById('app').addEventListener('click', e => {
     case 'docFix': startCalib(); if (S.collapsed === false && window.innerWidth < 860) setCollapsed(true); break;
     case 'exitInside': exitInside(); break;
     case 'frame': frame3D(); break;
+    case 'flusso': setFlusso(!S.flusso); break;
   }
 });
 roomSel.addEventListener('change', () => { if (roomSel.value) enterRoom(roomSel.value); });
