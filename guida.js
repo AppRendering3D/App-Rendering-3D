@@ -27,9 +27,11 @@
       { id: 'muoversi', t: 'Pianta e 3D', html:
         '<ul><li><b>Pianta</b>: trascina lo sfondo per spostarti, due dita per ingrandire.</li>' +
         '<li><b>3D</b>: un dito ruota, due dita ingrandiscono. <b>Entra in…</b> ti mette dentro una stanza ad altezza occhi.</li>' +
+        '<li><b>Camminare dentro casa</b>: dopo <b>Entra in…</b> trascina il cerchio <b>Cammina</b> (sul computer i tasti W A S D, le frecce per girarti) oppure tocca il pavimento dove vuoi andare. Passi dalle porte, i muri ti fermano.</li>' +
         '<li><b>Metro</b>: tocchi due punti e leggi la misura. Si aggancia ad angoli, muri, prese e mobili.</li>' +
         '<li><b>Livelli</b>: scegli cosa vedere (arredamento, elettricista, idraulico, prima di forare).</li>' +
-        '<li>Le frecce in alto annullano o ripristinano l’ultima modifica.</li></ul>' },
+        '<li>Le frecce in alto annullano o ripristinano l’ultima modifica.</li></ul>' +
+        '<p><b>Fasi</b> (nel 3D): scegli com’è il muro, dalla prima all’ultima fase: muro appena costruito, tracce scavate, impianti posati, intonaco, muro finito, arredata. In ogni fase vedi le foto delle pareti scattate in quella fase. Tubi e cavi si vedono nelle fasi Tracce e Impianti posati; da Intonaco in poi sono nascosti come nella realtà. <b>Vista di lavoro</b> torna a mostrare tutto.</p>' },
       { id: 'stanze', tabs: ['stanze'], t: 'Stanze e muri', html:
         '<ul><li>Tocca una stanza per sceglierla: la trascini o tiri gli angoli. I mobili dentro si spostano con lei.</li>' +
         '<li>Per cambiare nome o misure tocca la stanza e scrivi nel pannello.</li>' +
@@ -47,7 +49,10 @@
         '<ul><li>Prese, interruttori, luci e attacchi dell’acqua si aggiungono da <b>Arredi</b>.</li>' +
         '<li>La sigla è il tipo più l’altezza da terra in cm: <b>P40</b> è una presa a 40 cm.</li>' +
         '<li>La scheda <b>Impianto</b> li elenca per stanza e per tipo; tocca una riga per trovarli sulla pianta. <b>Copia l’elenco</b> per mandarlo all’elettricista.</li>' +
-        '<li><b>Non forare</b>: se un mobile copre un punto o una traccia, il mobile diventa arancione e il punto ha un cerchio rosso.</li></ul>' },
+        '<li>Se una traccia o la linea di un punto passa dentro una porta o una finestra, toccandola compare <b>Controlla</b>: nella realtà lì non può stare, correggi altezza o posizione.</li>' +
+        '<li><b>Non forare</b>: se un mobile copre un punto o una traccia, il mobile diventa arancione e il punto ha un cerchio rosso.</li>' +
+        '<li><b>Flusso</b> (nel 3D): le frecce gialle mostrano la corrente nei cavi, quelle blu l’acqua nei tubi, nel verso in cui scorrono (lo scarico va verso il basso). Tocca <b>Flusso</b> per spegnerle o riaccenderle.</li>' +
+        '<li><b>Dove forare?</b> (nel 3D, oppure nelle foto di una parete): tocchi il punto del muro dove vorresti forare. Le fasce rosse sono dove passano tubi e cavi (10 cm per lato dalle tracce verticali, 15 cm sopra e sotto quelle orizzontali). Se lì non si può, il punto verde è il posto libero più vicino. È una stima: prima di forare passa comunque un cercatore di cavi.</li></ul>' },
       { id: 'voce', t: 'Comandi a voce', html:
         '<p>Tocca il <b>microfono</b> sul foglio di lavoro e parla, per esempio:</p>' +
         '<ul><li>«aggiungi una presa a 110 cm sul muro della cucina verso il soggiorno»</li>' +
