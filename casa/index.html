@@ -100,6 +100,9 @@ button{touch-action:manipulation}
 .scalebar .bars i:nth-child(odd){background:var(--ink)}
 .scalebar .lab{display:flex;justify-content:space-between}
 .hint3d{position:absolute;left:12px;bottom:10px;right:12px;z-index:2;font-size:12px;color:var(--ink-2);pointer-events:none}
+.drillmsg{position:absolute;left:50%;bottom:30px;transform:translateX(-50%);z-index:3;width:min(94%,440px);background:var(--sheet);border:1px solid var(--rule);border-radius:12px;padding:10px 14px;box-shadow:var(--shadow);font-size:14px;display:flex;flex-direction:column;gap:6px}
+.drillmsg p{margin:0}.drillmsg .row-btns{margin-top:2px}
+.banner.drill p{margin:0 0 6px}
 .hint{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:3;width:min(92%,420px);background:var(--sheet);border:1px solid var(--accent);border-radius:12px;padding:12px 14px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px}
 .hint p{margin:0;font-size:14px}
 .hint.low{top:auto;bottom:10px}
@@ -346,12 +349,14 @@ input[type=range]{width:100%;accent-color:var(--accent)}
         <button class="tool" data-act="exitInside" id="btnTop" hidden>Vista dall'alto</button>
         <button class="tool liv-btn" data-act="livelli" aria-pressed="false">Livelli</button>
         <button class="tool" data-act="flusso" id="btnFlusso" aria-pressed="true" title="Corrente e acqua che scorrono" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9c3-3 5 3 8 0s5 3 8 0M4 15c3-3 5 3 8 0s5 3 8 0"/></svg>Flusso</button>
+        <button class="tool" data-act="drill3d" id="btnDrill" aria-pressed="false" title="Tocca un muro: ti dico se puoi forare"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>Dove forare?</button>
         <button class="tool" data-act="frame" id="btnFrame">Centra</button>
         <button class="tool" data-act="shot" id="btnShot" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Immagine</button>
       </div>
       <div class="pop" id="livPop" hidden></div>
       <div class="scalebar" id="scalebar" aria-hidden="true"></div>
       <div class="hint3d" id="hint3d" hidden></div>
+      <div class="drillmsg" id="drillMsg" hidden></div>
       <div class="hint" id="hint" hidden></div>
       <div class="empty" id="empty" hidden>
         <div>
@@ -2154,7 +2159,7 @@ function rebuild3D() {
     m.receiveShadow = true; m.userData.room = r.id; house.add(m); T.floors.push(m);
   }
   T.items = new Map(); T.flowN = 0;
-  house.add(buildWalls(H));
+  T.wallsG = buildWalls(H); house.add(T.wallsG);
   for (const it of p.arredi) { if (it.t === 'muro' || !vis(it)) continue; const o = buildItem(it, H); house.add(o); T.items.set(it.id, o); }
   const b = bounds(false), cx = (b.x0 + b.x1) / 2, cz = (b.y0 + b.y1) / 2, size = Math.max(b.x1 - b.x0, b.y1 - b.y0, 400);
   const gg = new THREE.PlaneGeometry(size * 6, size * 6); gg.rotateX(-Math.PI / 2);
@@ -2164,6 +2169,7 @@ function rebuild3D() {
   updateHelper(true);
   if (S.view === '3d') update3DTools();
   flowStart();
+  if (S.drill3d) drawDrill3D();
 }
 function updateHelper(noRender) {
   if (!T.ok) return;
@@ -2189,7 +2195,7 @@ function attach3DInput() {
     if (ptrs.size > 2) return;
     applyCam();
     const id = cam.mode === 'orbit' ? pick(e) : null;
-    if (id && S.sel && S.sel.k === 'item' && S.sel.id === id) {
+    if (id && !S.drill3d && S.sel && S.sel.k === 'item' && S.sel.id === id) {
       const it = itemById(id), p = floorAt(e, 0);
       if (it && p) { g = { k: 'drag', id, ox: p.x - it.x, oz: p.z - it.y, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false }; cv.style.cursor = 'grabbing'; return; }
     }
@@ -2231,6 +2237,7 @@ function attach3DInput() {
     if (gg.k === 'drag') { if (gg.moved) { T.dirty = true; changed(); renderPanel(); } return; }
     if (!gg.moved && performance.now() - gg.t0 < 500) {
       applyCam();
+      if (S.drill3d) { T.ray.setFromCamera(ndc(e), T.camera); const h = T.wallsG ? T.ray.intersectObject(T.wallsG, true)[0] : null; drillTap3D(h); return; }
       const id = pick(e);
       if (id) { select('item', id); return; }
       if (cam.mode === 'inside') {
@@ -2242,6 +2249,63 @@ function attach3DInput() {
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   cv.addEventListener('wheel', e => { e.preventDefault(); if (cam.mode === 'orbit') cam.r = clamp(cam.r * Math.exp(e.deltaY * .0012), 120, 9000); else cam.fov = clamp(cam.fov * Math.exp(e.deltaY * .001), 35, 95); render3D(); }, { passive: false });
   cv.addEventListener('contextmenu', e => e.preventDefault());
+}
+/* «Dove posso forare?» nel 3D: tocchi un muro, le fasce rosse e il punto libero compaiono sulla parete */
+function drillMsg(html) {
+  const el = $('#drillMsg'); if (!S.drill3d || S.view !== '3d') { el.hidden = true; el.innerHTML = ''; return; }
+  el.hidden = false; el.innerHTML = (html || '<p><b>Dove posso forare?</b> Tocca il punto del muro dove vorresti forare.</p>') + '<div class="row-btns"><button class="btn sm" data-act="drill3d">Fine</button></div>';
+}
+function wallFaceKeys() {
+  const ks = [];
+  for (const r of P().stanze) if (r.muri !== false) ks.push(...facesOfRoom(r));
+  for (const it of P().arredi) if (it.t === 'muro' && faseOk(it)) ks.push(...facesOfWall(it));
+  return ks;
+}
+function faceAt(x, y, nx, ny) {
+  let best = null, bd = 4;
+  for (const k of wallFaceKeys()) {
+    const F = wallFace(k); if (!F || F.off || F.nx * nx + F.ny * ny < .7) continue;
+    const q = F.toF(x, y); if (q.f < -2 || q.f > F.L + 2) continue;
+    if (Math.abs(q.d) < bd) { bd = Math.abs(q.d); best = { F, q }; }
+  }
+  return best;
+}
+function drillTap3D(h) {
+  if (!h) { drillMsg('<p>Tocca un muro.</p>'); return; }
+  const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+  if (Math.abs(n.y) > .5) { drillMsg('<p>Tocca la parete del muro, non la sua cima.</p>'); return; }
+  const fa = faceAt(h.point.x, h.point.z, n.x, n.z);
+  if (!fa) { drillMsg('<p>Non riconosco questa parete: tocca un po’ più al centro.</p>'); return; }
+  T.drill = { key: fa.F.key, f: fa.q.f, z: h.point.y - fa.F.z0 };
+  drawDrill3D();
+}
+function drawDrill3D() {
+  if (T.drillG) { T.scene.remove(T.drillG); disposeGroup(T.drillG); T.drillG = null; }
+  if (!S.drill3d || !T.drill) { render3D(); return; }
+  const F = wallFace(T.drill.key); if (!F) { T.drill = null; drillMsg(); return; }
+  const R = drillFind(F, T.drill.f, T.drill.z), g = new THREE.Group(), th = Math.atan2(F.nx, F.ny);
+  const at = (o, f, z, off) => { const [x, y] = F.pt(f); o.position.set(x + F.nx * off, F.z0 + z, y + F.ny * off); o.rotation.y = th; return o; };
+  const red = new THREE.MeshBasicMaterial({ color: 0xD63020, transparent: true, opacity: .25, depthWrite: false, side: THREE.DoubleSide });
+  for (const r of R.Z) {
+    if (r.k === 'ap') continue;
+    const f0 = Math.max(r.f0, 0), f1 = Math.min(r.f1, F.L), z0 = Math.max(r.z0, 0), z1 = Math.min(r.z1, F.H); if (f1 - f0 < 1 || z1 - z0 < 1) continue;
+    const me = at(new THREE.Mesh(new THREE.PlaneGeometry(f1 - f0, z1 - z0), red), (f0 + f1) / 2, (z0 + z1) / 2, .9); me.renderOrder = 3; g.add(me);
+  }
+  const okc = new THREE.Color(tok('--ok')), mk = (col, r0, r1) => new THREE.Mesh(new THREE.RingGeometry(r0, r1, 32), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, depthTest: false }));
+  const tap = at(mk(R.ok ? okc : new THREE.Color(0xD63020), R.ok ? 0 : 4, 8), R.f, R.z, 1.3); tap.renderOrder = 5; g.add(tap);
+  if (R.to) {
+    const tg = at(mk(okc, 0, 8), R.to.f, R.to.z, 1.3); tg.renderOrder = 5; g.add(tg);
+    const a = at(new THREE.Object3D(), R.f, R.z, 1.3).position, b = at(new THREE.Object3D(), R.to.f, R.to.z, 1.3).position;
+    const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineDashedMaterial({ color: okc, dashSize: 4, gapSize: 3, depthTest: false }));
+    ln.computeLineDistances(); ln.renderOrder = 4; g.add(ln);
+  }
+  T.drillG = g; T.scene.add(g); drillMsg(drillText(R)); render3D();
+}
+function setDrill3D(on) {
+  S.drill3d = on; T.drill = null;
+  if (on && cam.mode !== 'inside' && S.walls !== 'high') { S.walls = 'high'; T.dirty = true; }
+  if (on) select(null);
+  update3DTools(); drawDrill3D(); drillMsg();
 }
 function panBy(dx, dy) {
   const k = cam.r * .0013, st = Math.sin(cam.theta), ct = Math.cos(cam.theta);
@@ -2267,11 +2331,12 @@ function update3DTools() {
   $('#btnWalls').hidden = inside; $('#btnWalls').setAttribute('aria-pressed', String(S.walls === 'high'));
   $('#btnTop').hidden = !inside; $('#btnFrame').hidden = inside;
   const bf = $('#btnFase'), att = P().fase === 'attuale'; bf.hidden = !P().arredi.some(i => i.st); bf.textContent = att ? 'Stato attuale' : 'Progetto finito'; bf.setAttribute('aria-pressed', String(att));
+  $('#btnDrill').setAttribute('aria-pressed', String(!!S.drill3d));
   const bfl = $('#btnFlusso'); bfl.hidden = !P().arredi.some(i => ELEC.has(i.t) && vis(i)); bfl.setAttribute('aria-pressed', String(!!S.flusso));
   const cur = roomSel.value;
   roomSel.innerHTML = `<option value="">${inside ? 'Cambia stanza…' : 'Entra in…'}</option>` + P().stanze.map(r => `<option value="${r.id}">${esc(r.nome)}</option>`).join('');
   if (cur && roomById(cur)) roomSel.value = cur;
-  hint3d.hidden = S.view !== '3d';
+  hint3d.hidden = S.view !== '3d' || !!S.drill3d;
   hint3d.textContent = inside ? 'Trascina per guardarti intorno · tocca il pavimento per spostarti' : 'Un dito ruota · due dita zoom e spostamento · tocca un mobile per selezionarlo, poi trascinalo';
 }
 async function shot() {
@@ -2297,7 +2362,7 @@ function setView(v) {
     cv.hidden = false; glfail.hidden = true; resize3D();
     if (!T.framed) { frame3D(); T.framed = true; }
     T.dirty = true; update3DTools(); render3D();
-  } else { cv.hidden = true; glfail.hidden = true; hint3d.hidden = true; requestDraw(); }
+  } else { cv.hidden = true; glfail.hidden = true; hint3d.hidden = true; if (S.drill3d) { S.drill3d = false; T.drill = null; drillMsg(); } requestDraw(); }
   updateScaleBar(); updateEmpty();
 }
 
@@ -2687,6 +2752,7 @@ document.getElementById('app').addEventListener('click', e => {
     case 'exitInside': exitInside(); break;
     case 'frame': frame3D(); break;
     case 'flusso': setFlusso(!S.flusso); break;
+    case 'drill3d': setDrill3D(!S.drill3d); break;
   }
 });
 roomSel.addEventListener('change', () => { if (roomSel.value) enterRoom(roomSel.value); });
@@ -2951,7 +3017,7 @@ function renderFogli() {
   const cur = fvSheet(), raw = cur && !cur.rett, canTap = !raw;
   if (!canTap && v.mode !== 'look') v.mode = 'look';
   let side = '';
-  side += `<div class="seg fv-seg" role="tablist">${[['look', 'Guarda'], ['metro', 'Misura'], ['punto', 'Metti un punto']].map(([k, l]) => `<button role="tab" aria-selected="${v.mode === k}" data-act="fvMode" data-v="${k}"${!canTap && k !== 'look' ? ' disabled' : ''}>${l}</button>`).join('')}</div>`;
+  side += `<div class="seg fv-seg" role="tablist">${[['look', 'Guarda'], ['metro', 'Misura'], ['punto', 'Metti un punto'], ['fora', 'Dove forare?']].map(([k, l]) => `<button role="tab" aria-selected="${v.mode === k}" data-act="fvMode" data-v="${k}"${!canTap && k !== 'look' ? ' disabled' : ''}>${l}</button>`).join('')}</div>`;
   side += `<div id="fvMsg">${fvMsgHTML(F)}</div>`;
   side += `<div class="cat-label">Foto di questa parete</div>`;
   if (list.length) side += `<div class="fv-list">${list.map(f => `<button class="fv-th" data-act="fvSel" data-id="${f.id}" aria-pressed="${f.id === v.sel}">${(() => { const u = photoURL(f.foto || f.src); return u ? `<img src="${esc(u)}" alt="">` : '<i></i>'; })()}<b>${esc(faseNome(f))}</b><small>${f.data ? esc(new Date(f.data).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: '2-digit' })) : ''}${f.rett ? '' : ' · da raddrizzare'}${P().pareti3d[v.key] === f.id ? ' · 3D' : ''}</small></button>`).join('')}</div>`;
@@ -2984,6 +3050,10 @@ function fvMsgHTML(F) {
     const dx = Math.abs(m.b.f - m.a.f), dz = Math.abs(m.b.z - m.a.z), d = Math.hypot(dx, dz);
     return `<div class="measure">${fmt(d)} cm</div><p class="note">${dx > 1 && dz > 1 ? `In orizzontale ${fmt(dx)}, in verticale ${fmt(dz)}. ` : ''}Il primo punto è a ${fmt(m.a.f)} cm dal bordo sinistro e ${fmt(m.a.z)} cm da terra.</p><div class="row-btns"><button class="btn sm primary" data-act="fvMetroIdea">Aggiungi alle idee</button><button class="btn sm" data-act="fvMetroNew">Nuova misura</button></div>`;
   }
+  if (v.mode === 'fora') {
+    if (!v.drill) return `<p class="note"><b>Tocca dove vorresti forare.</b> Ti dico se lì passano tubi o cavi e, se serve, il punto libero più vicino.</p>`;
+    return `<div class="banner drill">${drillText(v.drill)}</div>`;
+  }
   if (v.mode === 'punto') {
     if (!v.pend) return `<p class="note"><b>Tocca dove c'è la presa o il tubo.</b> Lo metto anche nella pianta, all'altezza giusta.</p>`;
     const opts = Object.entries(SUBS).map(([k, x]) => `<option value="elettrico:${k}">${x[0]}</option>`).join('') + Object.entries(IDRO).map(([k, x]) => `<option value="idraulico:${k}">${x[0]}</option>`).join('');
@@ -3012,6 +3082,54 @@ function fvPoints(F) {
     out.push({ it, f: q.f, z: (it.z || 0) - F.z0 });
   }
   return out;
+}
+/* «Dove posso forare?»: sulla parete (coordinate f da sinistra, z da terra) le fasce dove passano tubi e cavi */
+// cm. Tracce verticali: 10 cm per lato (fascia di 20); orizzontali: 15 cm sopra e sotto (fascia di 30), come le zone di DIN 18015-3
+const DRILL = { v: 10, h: 15, box: 10, ap: 5, bordo: 5 };
+function drillZones(F) {
+  const out = [];
+  for (const { it, f, z } of fvPoints(F)) {
+    if (OPENINGS.has(it.t)) { out.push({ f0: f - it.w / 2 - DRILL.ap, f1: f + it.w / 2 + DRILL.ap, z0: z - DRILL.ap, z1: z + it.h + DRILL.ap, it, k: 'ap' }); continue; }
+    if (it.t === 'traccia') { out.push({ f0: f - it.w / 2 - DRILL.v, f1: f + it.w / 2 + DRILL.v, z0: z - DRILL.h, z1: z + DRILL.h, it, k: 'tr' }); continue; }
+    const hw = it.w / 2 + DRILL.box, hb = it.h / 2 + DRILL.box;
+    out.push({ f0: f - hw, f1: f + hw, z0: z - hb, z1: z + hb, it, k: 'pt' });
+    if (it.tr === 'giu' || it.tr === 'entrambe') out.push({ f0: f - DRILL.v, f1: f + DRILL.v, z0: -1, z1: z, it, k: 'giu' });
+    if (it.tr === 'su' || it.tr === 'entrambe') out.push({ f0: f - DRILL.v, f1: f + DRILL.v, z0: z, z1: F.H + 1, it, k: 'su' });
+  }
+  return out;
+}
+const drillIn = (Z, f, z) => Z.find(r => f >= r.f0 && f <= r.f1 && z >= r.z0 && z <= r.z1) || null;
+function drillWhat(r) {
+  const it = r.it;
+  if (r.k === 'ap') return 'qui c’è ' + (it.t === 'porta' ? 'una porta' : 'una finestra');
+  if (r.k === 'tr') return 'passa una traccia orizzontale a ' + fmt(it.z) + ' cm da terra';
+  const nome = (ptKind(it) || 'punto').toLowerCase() + ' ' + ptSym(it) + fmt(it.z), tubo = it.t === 'idraulico' ? 'il tubo' : 'il cavo';
+  if (r.k === 'pt') return 'sei troppo vicino a ' + nome;
+  return 'passa ' + tubo + ' di ' + nome + (r.k === 'giu' ? ', che scende verso il pavimento' : ', che sale verso il soffitto');
+}
+// il punto libero più vicino al tocco: o il tocco stesso, o un punto sul bordo delle fasce
+function drillFind(F, f, z) {
+  const Z = drillZones(F), b = DRILL.bordo, lo = [b, b], hi = [F.L - b, F.H - b];
+  const inWall = (a, c) => a >= lo[0] && a <= hi[0] && c >= lo[1] && c <= hi[1];
+  const hit = drillIn(Z, f, z);
+  if (!hit && inWall(f, z)) return { ok: true, f, z, Z };
+  const fs = [clamp(f, lo[0], hi[0])], zs = [clamp(z, lo[1], hi[1])];
+  for (const r of Z) { fs.push(r.f0 - .5, r.f1 + .5); zs.push(r.z0 - .5, r.z1 + .5); } // appena fuori dal bordo: due fasce che si toccano non lasciano spazio
+  let best = null, bd = Infinity;
+  for (const a of fs) for (const c of zs) {
+    if (!inWall(a, c) || drillIn(Z, a, c)) continue;
+    const d = Math.hypot(a - f, c - z); if (d < bd) { bd = d; best = { f: a, z: c }; }
+  }
+  return { ok: false, f, z, Z, why: hit ? drillWhat(hit) : 'sei troppo vicino al bordo della parete', to: best, dist: bd };
+}
+function drillText(R) {
+  if (R.ok) return '<p><b style="color:var(--ok)">Qui puoi forare.</b> Sei fuori dalle fasce dove passano tubi e cavi.</p><p class="note">Le fasce sono una stima: prima di forare passa comunque un cercatore di cavi.</p>';
+  let h = `<p><b style="color:var(--bad)">Qui no:</b> ${esc(R.why)}.</p>`;
+  if (!R.to) return h + '<p>Su questa parete non trovo un punto libero vicino.</p>';
+  const df = Math.round(R.to.f - R.f), dz = Math.round(R.to.z - R.z), parts = [];
+  if (Math.abs(df) >= 1) parts.push(Math.abs(df) + ' cm ' + (df > 0 ? 'a destra' : 'a sinistra'));
+  if (Math.abs(dz) >= 1) parts.push(Math.abs(dz) + ' cm più ' + (dz > 0 ? 'in alto' : 'in basso'));
+  return h + `<p><b style="color:var(--ok)">Fora qui:</b> ${parts.join(' e ') || 'appena accanto'}, a ${fmt(R.to.z)} cm da terra (punto verde).</p>`;
 }
 function drawFv() {
   const v = S.fv; if (!v || v.rc) return;
@@ -3068,6 +3186,21 @@ function drawFv() {
     c.fillText(ptSym(it) + fmt(it.z), px + r + 4, py);
     v.snaps.push({ f, z });
   }
+  // dove forare: fasce rosse, tocco e punto libero
+  if (v.mode === 'fora') {
+    const Z = v.drill ? v.drill.Z : drillZones(F);
+    c.save(); c.beginPath(); c.rect(x0, y0, x1 - x0, y1 - y0); c.clip(); c.fillStyle = 'rgba(214,48,32,.16)'; c.strokeStyle = 'rgba(214,48,32,.45)'; c.lineWidth = 1;
+    for (const r of Z) { if (r.k === 'ap') continue; const [ax, ay] = fvToS(vp, F, r.f0, r.z1), [bx, by] = fvToS(vp, F, r.f1, r.z0); c.fillRect(ax, ay, bx - ax, by - ay); c.strokeRect(ax, ay, bx - ax, by - ay); }
+    c.restore();
+    const R = v.drill;
+    if (R) {
+      const [tx, ty] = fvToS(vp, F, R.f, R.z), okc = tok('--ok'), bad = tok('--bad');
+      if (R.to) { const [gx, gy] = fvToS(vp, F, R.to.f, R.to.z); c.setLineDash([5, 4]); c.strokeStyle = okc; c.lineWidth = 2; c.beginPath(); c.moveTo(tx, ty); c.lineTo(gx, gy); c.stroke(); c.setLineDash([]);
+        c.fillStyle = okc; c.beginPath(); c.arc(gx, gy, 8, 0, Math.PI * 2); c.fill(); c.strokeStyle = tok('--sheet'); c.lineWidth = 2; c.beginPath(); c.arc(gx, gy, 3, 0, Math.PI * 2); c.stroke(); }
+      if (R.ok) { c.fillStyle = okc; c.beginPath(); c.arc(tx, ty, 8, 0, Math.PI * 2); c.fill(); }
+      else { c.strokeStyle = bad; c.lineWidth = 3; c.beginPath(); c.moveTo(tx - 7, ty - 7); c.lineTo(tx + 7, ty + 7); c.moveTo(tx + 7, ty - 7); c.lineTo(tx - 7, ty + 7); c.stroke(); }
+    }
+  }
   // metro
   const m = v.m, dot = (q, lab) => { const [px, py] = fvToS(vp, F, q.f, q.z); c.fillStyle = acc; c.beginPath(); c.arc(px, py, 5, 0, Math.PI * 2); c.fill(); };
   if (v.mode === 'metro' && m.a) {
@@ -3117,6 +3250,7 @@ function fvTap(x, y) {
   q = { f: clamp(q.f, 0, F.L), z: clamp(q.z, 0, F.H) };
   if (v.mode === 'metro') { if (!v.m.a || v.m.b) v.m = { a: q, b: null }; else v.m.b = q; }
   else if (v.mode === 'punto') v.pend = q;
+  else if (v.mode === 'fora') { const raw = fvToW(v.vp, F, x, y); v.drill = drillFind(F, raw.f, raw.z); }
   $('#fvMsg').innerHTML = fvMsgHTML(F); drawFv();
 }
 function fvAddPoint() {
@@ -3235,7 +3369,7 @@ fvEl.addEventListener('click', e => {
   const v = S.fv, a = b.dataset.act, cur = fvSheet();
   switch (a) {
     case 'fvClose': closeFogli(); break;
-    case 'fvMode': v.mode = b.dataset.v; v.m = { a: null, b: null }; v.pend = null; renderFogli(); break;
+    case 'fvMode': v.mode = b.dataset.v; v.m = { a: null, b: null }; v.pend = null; v.drill = null; renderFogli(); break;
     case 'fvOver': v.over = v.over === b.dataset.id ? null : b.dataset.id; renderFogli(); break;
     case 'fvSel': v.sel = b.dataset.id; v.armed = null; if (v.over === v.sel) v.over = null; renderFogli(); break;
     case 'fvAddOpen': v.addOpen = true; renderFogli(); break;
