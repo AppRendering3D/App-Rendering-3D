@@ -27,6 +27,7 @@
       { id: 'muoversi', t: 'Pianta e 3D', html:
         '<ul><li><b>Pianta</b>: trascina lo sfondo per spostarti, due dita per ingrandire.</li>' +
         '<li><b>3D</b>: un dito ruota, due dita ingrandiscono. <b>Entra in…</b> ti mette dentro una stanza ad altezza occhi.</li>' +
+        '<li><b>Camminare dentro casa</b>: dopo <b>Entra in…</b> trascina il cerchio <b>Cammina</b> (sul computer i tasti W A S D, le frecce per girarti) oppure tocca il pavimento dove vuoi andare. Passi dalle porte, i muri ti fermano.</li>' +
         '<li><b>Metro</b>: tocchi due punti e leggi la misura. Si aggancia ad angoli, muri, prese e mobili.</li>' +
         '<li><b>Livelli</b>: scegli cosa vedere (arredamento, elettricista, idraulico, prima di forare).</li>' +
         '<li>Le frecce in alto annullano o ripristinano l’ultima modifica.</li></ul>' +

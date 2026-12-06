@@ -100,6 +100,11 @@ button{touch-action:manipulation}
 .scalebar .bars i:nth-child(odd){background:var(--ink)}
 .scalebar .lab{display:flex;justify-content:space-between}
 .hint3d{position:absolute;left:12px;bottom:10px;right:12px;z-index:2;font-size:12px;color:var(--ink-2);pointer-events:none}
+.joy{position:absolute;left:18px;bottom:40px;z-index:3;width:112px;height:112px;border-radius:50%;background:rgb(255 255 255 / .55);border:1.5px solid var(--rule);box-shadow:var(--shadow);touch-action:none;backdrop-filter:blur(4px)}
+.joy::after{content:"Cammina";position:absolute;left:0;right:0;bottom:-20px;text-align:center;font-size:11.5px;font-weight:600;color:var(--ink-2)}
+.joy-k{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:var(--ink);opacity:.82;pointer-events:none}
+@media (max-width:600px){.tools-3d{gap:5px}.tools-3d .tool{padding:0 8px;font-size:12.5px;min-height:34px;gap:4px}.tools-3d .tool svg{width:15px;height:15px}.tools-3d .tool select{max-width:30vw;font-size:12.5px}.joy{width:96px;height:96px}}
+.hint3d.joyon{left:136px}
 .pop.fasi-pop{width:min(560px,calc(100% - 20px))}
 .fasi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .fasi-card{display:flex;flex-direction:column;gap:4px;text-align:left;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);border-radius:10px;padding:6px;cursor:pointer;font:inherit}
@@ -367,6 +372,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
       <div class="scalebar" id="scalebar" aria-hidden="true"></div>
       <div class="hint3d" id="hint3d" hidden></div>
       <div class="drillmsg" id="drillMsg" hidden></div>
+      <div class="joy" id="joy" hidden aria-label="Cammina: trascina il cerchio" role="application"><div class="joy-k" id="joyK"></div></div>
       <div class="hint" id="hint" hidden></div>
       <div class="empty" id="empty" hidden>
         <div>
@@ -2335,7 +2341,7 @@ function attach3DInput() {
       if (id) { select('item', id); return; }
       if (cam.mode === 'inside') {
         T.ray.setFromCamera(ndc(e), T.camera); const hit = T.ray.intersectObjects(T.floors, false)[0];
-        if (hit) { const r = roomById(hit.object.userData.room); if (r) walkTo(clamp(hit.point.x, r.x + 25, r.x + r.w - 25), clamp(hit.point.z, r.y + 25, r.y + r.h - 25)); }
+        if (hit) walkTo(hit.point.x, hit.point.z);
       } else select(null);
     }
   };
@@ -2435,11 +2441,66 @@ function panBy(dx, dy) {
   cam.target.x -= (ct * dx) * k; cam.target.z -= (-st * dx) * k;
   cam.target.x -= (st * dy) * k; cam.target.z -= (ct * dy) * k;
 }
-function walkTo(x, z) {
-  const from = cam.pos.clone(), to = new THREE.Vector3(x, 160, z), t0 = performance.now(), dur = reduceMotion ? 1 : 500;
-  const step = now => { const k = Math.min(1, (now - t0) / dur), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; cam.pos.lerpVectors(from, to, e); render3D(); if (k < 1) requestAnimationFrame(step); };
-  requestAnimationFrame(step);
+/* camminare dentro casa: cerchio sul telefono, tasti sul computer, tocco sul pavimento; i muri fermano (si scivola lungo il muro) */
+const WALK = { r: 22, v: 130, vTap: 260, turn: 1.8 }; // cm, cm/s, rad/s
+const walk = { joy: null, keys: new Set(), to: null, raf: 0, t: 0 };
+// vero se ci si può spostare di (dx, dz) senza entrare in un muro: raggi all'altezza delle ginocchia e del petto
+function walkFree(dx, dz) {
+  const len = Math.hypot(dx, dz); if (len < .001) return true;
+  if (!T.wallsG) return true;
+  if (!T.wray) T.wray = new THREE.Raycaster();
+  const dir = new THREE.Vector3(dx / len, 0, dz / len);
+  for (const y of [45, 140]) {
+    T.wray.set(new THREE.Vector3(cam.pos.x, y, cam.pos.z), dir); T.wray.far = len + WALK.r;
+    if (T.wray.intersectObject(T.wallsG, true).length) return false;
+  }
+  return true;
 }
+function walkMove(dx, dz) {
+  if (walkFree(dx, dz)) { cam.pos.x += dx; cam.pos.z += dz; return true; }
+  if (Math.abs(dx) > .01 && walkFree(dx, 0)) { cam.pos.x += dx; return true; }
+  if (Math.abs(dz) > .01 && walkFree(0, dz)) { cam.pos.z += dz; return true; }
+  return false;
+}
+function walkTick(now) {
+  const dt = walk.t ? Math.min(.1, (now - walk.t) / 1000) : 0; walk.t = now; // passo massimo 13 cm: meno del raggio, i muri non si saltano
+  if (cam.mode !== 'inside' || S.view !== '3d') { walk.raf = 0; walk.t = 0; walk.to = null; return; }
+  let fw = 0, st = 0, tu = 0;
+  if (walk.joy) { fw = -walk.joy.y; st = walk.joy.x; }
+  const K = walk.keys;
+  if (K.has('w') || K.has('arrowup')) fw += 1; if (K.has('s') || K.has('arrowdown')) fw -= 1;
+  if (K.has('d')) st += 1; if (K.has('a')) st -= 1;
+  if (K.has('arrowleft') || K.has('q')) tu -= 1; if (K.has('arrowright') || K.has('e')) tu += 1;
+  let busy = !!(walk.joy || K.size);
+  cam.yaw += tu * WALK.turn * dt;
+  const sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw);
+  if (fw || st) { walk.to = null; const v = WALK.v * dt, m = Math.min(1, Math.hypot(fw, st)) / (Math.hypot(fw, st) || 1); walkMove((sy * fw + cy * st) * v * m, (-cy * fw + sy * st) * v * m); }
+  else if (walk.to) {
+    const ddx = walk.to.x - cam.pos.x, ddz = walk.to.z - cam.pos.z, d = Math.hypot(ddx, ddz), stp = Math.min(d, WALK.vTap * dt);
+    if (d < 2 || (dt && !walkMove(ddx / d * stp, ddz / d * stp))) walk.to = null; else busy = true;
+  }
+  applyCam(); if (T.dirty) rebuild3D(); T.renderer.render(T.scene, T.camera);
+  walk.raf = busy ? requestAnimationFrame(walkTick) : 0; if (!busy) walk.t = 0;
+}
+function walkGo() { if (!walk.raf && T.ok) { walk.t = 0; walk.raf = requestAnimationFrame(walkTick); } }
+function walkTo(x, z) { walk.to = { x, z }; if (reduceMotion) { walkMove(x - cam.pos.x, z - cam.pos.z); walk.to = null; render3D(); return; } walkGo(); }
+(function bindWalk() {
+  const joy = $('#joy'), kn = $('#joyK'); let id = null;
+  const set = e => { const r = joy.getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
+    walk.joy = { x: Math.abs(x) < .12 ? 0 : x, y: Math.abs(y) < .12 ? 0 : y }; kn.style.transform = `translate(${x * R * .62}px,${y * R * .62}px)`; };
+  joy.addEventListener('pointerdown', e => { id = e.pointerId; try { joy.setPointerCapture(id); } catch (er) {} set(e); walkGo(); e.preventDefault(); });
+  joy.addEventListener('pointermove', e => { if (e.pointerId === id) set(e); });
+  const end = e => { if (e.pointerId !== id) return; id = null; walk.joy = null; kn.style.transform = ''; };
+  joy.addEventListener('pointerup', end); joy.addEventListener('pointercancel', end);
+  const KEYS = new Set(['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
+  window.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase(); if (!KEYS.has(k) || cam.mode !== 'inside' || S.view !== '3d' || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target && e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return;
+    e.preventDefault(); walk.keys.add(k); walkGo();
+  });
+  window.addEventListener('keyup', e => walk.keys.delete(e.key.toLowerCase()));
+  window.addEventListener('blur', () => walk.keys.clear());
+})();
 function enterRoom(id) {
   const r = roomById(id); if (!r || !T.ok) return;
   cam.mode = 'inside';
@@ -2452,15 +2513,15 @@ function exitInside() { cam.mode = 'orbit'; roomSel.value = ''; T.dirty = true; 
 function update3DTools() {
   const inside = cam.mode === 'inside';
   $('#btnWalls').hidden = inside; $('#btnWalls').setAttribute('aria-pressed', String(S.walls === 'high'));
-  $('#btnTop').hidden = !inside; $('#btnFrame').hidden = inside;
+  $('#btnTop').hidden = !inside; $('#btnFrame').hidden = inside; $('#joy').hidden = !inside || S.view !== '3d';
   const bf = $('#btnFase'), att = P().fase === 'attuale'; bf.hidden = !P().arredi.some(i => i.st); bf.textContent = att ? 'Stato attuale' : 'Progetto finito'; bf.setAttribute('aria-pressed', String(att));
   $('#btnDrill').setAttribute('aria-pressed', String(!!S.drill3d)); renderFasi();
   const bfl = $('#btnFlusso'); bfl.hidden = !P().arredi.some(i => ELEC.has(i.t) && vis(i)); bfl.setAttribute('aria-pressed', String(!!S.flusso));
   const cur = roomSel.value;
   roomSel.innerHTML = `<option value="">${inside ? 'Cambia stanza…' : 'Entra in…'}</option>` + P().stanze.map(r => `<option value="${r.id}">${esc(r.nome)}</option>`).join('');
   if (cur && roomById(cur)) roomSel.value = cur;
-  hint3d.hidden = S.view !== '3d' || !!S.drill3d;
-  hint3d.textContent = inside ? 'Trascina per guardarti intorno · tocca il pavimento per spostarti' : 'Un dito ruota · due dita zoom e spostamento · tocca un mobile per selezionarlo, poi trascinalo';
+  hint3d.hidden = S.view !== '3d' || !!S.drill3d; hint3d.classList.toggle('joyon', inside);
+  hint3d.textContent = inside ? 'Trascina per guardarti intorno · cerchio per camminare · tocca il pavimento per andarci' : 'Un dito ruota · due dita zoom e spostamento · tocca un mobile per selezionarlo, poi trascinalo';
 }
 async function shot() {
   if (!caps.dl || !T.ok) return;
@@ -2485,7 +2546,7 @@ function setView(v) {
     cv.hidden = false; glfail.hidden = true; resize3D();
     if (!T.framed) { frame3D(); T.framed = true; }
     T.dirty = true; update3DTools(); render3D();
-  } else { cv.hidden = true; glfail.hidden = true; hint3d.hidden = true; if (S.drill3d) { S.drill3d = false; T.drill = null; drillMsg(); } if (S.fasiOpen) { S.fasiOpen = false; renderFasi(); } requestDraw(); }
+  } else { cv.hidden = true; glfail.hidden = true; hint3d.hidden = true; $('#joy').hidden = true; if (S.drill3d) { S.drill3d = false; T.drill = null; drillMsg(); } if (S.fasiOpen) { S.fasiOpen = false; renderFasi(); } requestDraw(); }
   updateScaleBar(); updateEmpty();
 }
 
