@@ -105,6 +105,20 @@ button{touch-action:manipulation}
 .joy-k{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:var(--ink);opacity:.82;pointer-events:none}
 @media (max-width:600px){.pop .fasi-grid{grid-template-columns:repeat(3,1fr);gap:6px}.pop .fasi-card{padding:4px;gap:2px}.pop .fasi-card small{display:none}.pop .fasi-card b{font-size:11.5px}.pop .fasi-card .n{width:15px;height:15px;font-size:10px;margin-right:3px}.pop.fasi-pop{padding:8px}.tools-3d{gap:5px}.tools-3d .tool{padding:0 8px;font-size:12.5px;min-height:34px;gap:4px}.tools-3d .tool svg{width:15px;height:15px}.tools-3d .tool select{max-width:30vw;font-size:12.5px}.joy{width:96px;height:96px}}
 .hint3d.joyon{left:136px}
+.giro-fade{position:absolute;inset:0;z-index:2;background:#F4F1EA;opacity:0;pointer-events:none}
+.giro-bar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:3;width:min(94%,460px);background:var(--sheet);border:1px solid var(--rule);border-radius:14px;padding:8px 10px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:6px}
+.giro-row{display:flex;align-items:center;gap:8px}
+.giro-nav{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);font-size:26px;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0 0 3px}
+.giro-nav:disabled{opacity:.35;cursor:default}
+.giro-mid{flex:1;min-width:0;text-align:center;display:flex;flex-direction:column;align-items:center;gap:1px}
+.giro-mid b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.giro-mid small{font-size:12px;color:var(--ink-2)}
+.giro-dots{display:flex;flex-wrap:wrap;justify-content:center;gap:2px;margin-top:3px}
+.giro-dots button{width:18px;height:18px;border:0;background:none;padding:0;cursor:pointer;display:grid;place-items:center}
+.giro-dots button::after{content:"";width:7px;height:7px;border-radius:50%;background:var(--rule)}
+.giro-dots button[aria-current]::after{background:var(--ink);width:9px;height:9px}
+.giro-btns{justify-content:center;flex-wrap:wrap;gap:6px}
+@media (max-width:600px){.giro-bar{bottom:8px;padding:6px 8px;gap:4px;width:calc(100% - 16px)}.giro-nav{width:40px;height:40px}.giro-mid b{font-size:15px}.giro-btns .btn{min-height:32px;padding:0 10px}}
 .pop.fasi-pop{width:min(560px,calc(100% - 20px))}
 .fasi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .fasi-card{display:flex;flex-direction:column;gap:4px;text-align:left;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);border-radius:10px;padding:6px;cursor:pointer;font:inherit}
@@ -359,8 +373,10 @@ input[type=range]{width:100%;accent-color:var(--accent)}
         <button class="tool" data-act="fasiMuro" id="btnFasi" aria-expanded="false" title="Scegli la fase del muro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M3 14h18M9 4v5M15 9v5M9 14v6"/></svg><span id="btnFasiTxt">Fasi</span></button>
         <button class="tool" data-act="walls" id="btnWalls" aria-pressed="false">Muri alti</button>
         <button class="tool" data-act="fase" id="btnFase" aria-pressed="false" hidden>Progetto finito</button>
+        <button class="tool" data-act="giro" id="btnGiro" title="Giro della casa, stanza per stanza"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="m10 13 3 2-3 2z" fill="currentColor"/></svg>Giro</button>
         <label class="tool" for="roomSel"><span class="sr">Entra in una stanza</span><select id="roomSel"><option value="">Entra in…</option></select></label>
         <button class="tool" data-act="exitInside" id="btnTop" hidden>Vista dall'alto</button>
+        <button class="tool" data-act="giroSave" id="btnGiroSave" hidden title="Usa questa vista per la stanza nel giro">Salva vista</button>
         <button class="tool liv-btn" data-act="livelli" aria-pressed="false">Livelli</button>
         <button class="tool" data-act="flusso" id="btnFlusso" aria-pressed="true" title="Corrente e acqua che scorrono" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9c3-3 5 3 8 0s5 3 8 0M4 15c3-3 5 3 8 0s5 3 8 0"/></svg>Flusso</button>
         <button class="tool" data-act="drill3d" id="btnDrill" aria-pressed="false" title="Tocca un muro: ti dico se puoi forare"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>Dove forare?</button>
@@ -372,6 +388,8 @@ input[type=range]{width:100%;accent-color:var(--accent)}
       <div class="scalebar" id="scalebar" aria-hidden="true"></div>
       <div class="hint3d" id="hint3d" hidden></div>
       <div class="drillmsg" id="drillMsg" hidden></div>
+      <div class="giro-fade" id="giroFade" aria-hidden="true"></div>
+      <div class="giro-bar" id="giroBar" hidden role="group" aria-label="Giro della casa"></div>
       <div class="joy" id="joy" hidden aria-label="Cammina: trascina il cerchio" role="application"><div class="joy-k" id="joyK"></div></div>
       <div class="hint" id="hint" hidden></div>
       <div class="empty" id="empty" hidden>
@@ -642,6 +660,7 @@ function normalize(p) {
     const w = num(r.w), h = num(r.h); if (!pts && !(w > 0 && h > 0)) return;
     const st = { id: String(r.id || uid()), nome: String(r.nome || 'Stanza').slice(0, 40), x: num(r.x) || 0, y: num(r.y) || 0, w, h, pav: PAV[r.pav] ? r.pav : 'legno', muri: r.muri !== false, lbl: r.lbl !== false };
     if (pts && Math.abs(polyArea(pts)) > 100) { st.pts = pts; fitBox(st); } else if (!(w > 0 && h > 0)) return;
+    const gv = r.giro; if (gv && typeof gv === 'object' && ['dx', 'dz', 'yaw', 'pitch', 'fov'].every(k => Number.isFinite(+gv[k]))) st.giro = { dx: +gv.dx, dz: +gv.dz, yaw: +gv.yaw, pitch: clamp(+gv.pitch, -1.25, 1.25), fov: clamp(+gv.fov, 35, 95) };
     out.stanze.push(st);
   });
   (Array.isArray(p.arredi) ? p.arredi : []).forEach(i => {
@@ -2118,7 +2137,7 @@ function flowTick(now) {
   T.flowRaf = requestAnimationFrame(flowTick);
 }
 function flowStart() { if (T.flowRaf || reduceMotion || !S.flusso || S.view !== '3d' || !T.ok || !T.flowN) return; T.flowT = 0; T.flowRaf = requestAnimationFrame(flowTick); }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) flowStart(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) flowStart(); else if (giro.auto) giroAuto(false); });
 function setFlusso(on) {
   S.flusso = on; try { localStorage.setItem(FLOW_KEY, on ? '1' : '0'); } catch (e) {}
   T.dirty = true; update3DTools(); render3D();
@@ -2319,7 +2338,7 @@ function attach3DInput() {
       if (ptrs.size < 2) return;
       const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y), m = [(a.x + b.x) / 2, (a.y + b.y) / 2];
       if (cam.mode === 'orbit') { cam.r = clamp(g.r0 * g.d0 / d, 120, 9000); panBy(m[0] - g.m[0], m[1] - g.m[1]); g.m = m; }
-      else cam.fov = clamp(g.fov0 * g.d0 / d, 35, 95);
+      else if (!S.giro) cam.fov = clamp(g.fov0 * g.d0 / d, 35, 95);
       render3D(); return;
     }
     if (!g.moved && Math.hypot(e.clientX - g.x0, e.clientY - g.y0) < 6) return;
@@ -2336,7 +2355,8 @@ function attach3DInput() {
     if (cam.mode === 'orbit') {
       if (g.k === 'pan') panBy(dx, dy);
       else { cam.theta -= dx * .007; cam.phi = clamp(cam.phi - dy * .006, .08, 1.48); }
-    } else { cam.yaw -= dx * .005; cam.pitch = clamp(cam.pitch + dy * .005, -1.25, 1.25); }
+    } else if (!S.giro) { cam.yaw -= dx * .005; cam.pitch = clamp(cam.pitch + dy * .005, -1.25, 1.25); }
+    else return; // nel giro trascinare non gira lo sguardo: scorrere cambia stanza
     render3D();
   });
   const end = e => {
@@ -2346,6 +2366,12 @@ function attach3DInput() {
     if (g.k === 'pinch') { if (!ptrs.size) g = null; return; }
     const gg = g; g = null;
     if (gg.k === 'drag') { if (gg.moved) { T.dirty = true; changed(); renderPanel(); } return; }
+    if (S.giro && !S.drill3d) {
+      const sx = e.clientX - gg.x0, sy = e.clientY - gg.y0;
+      giroAuto(false);
+      if (gg.moved && Math.abs(sx) > 40 && Math.abs(sx) > Math.abs(sy) * 1.2) giroGo(giro.i + (sx < 0 ? 1 : -1));
+      return;
+    }
     if (!gg.moved && performance.now() - gg.t0 < 500) {
       applyCam();
       if (S.drill3d) { T.ray.setFromCamera(ndc(e), T.camera); const h = T.wallsG ? T.ray.intersectObject(T.wallsG, true)[0] : null; drillTap3D(h); return; }
@@ -2358,7 +2384,7 @@ function attach3DInput() {
     }
   };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
-  cv.addEventListener('wheel', e => { e.preventDefault(); if (cam.mode === 'orbit') cam.r = clamp(cam.r * Math.exp(e.deltaY * .0012), 120, 9000); else cam.fov = clamp(cam.fov * Math.exp(e.deltaY * .001), 35, 95); render3D(); }, { passive: false });
+  cv.addEventListener('wheel', e => { e.preventDefault(); if (cam.mode === 'orbit') cam.r = clamp(cam.r * Math.exp(e.deltaY * .0012), 120, 9000); else if (S.giro) return; else cam.fov = clamp(cam.fov * Math.exp(e.deltaY * .001), 35, 95); render3D(); }, { passive: false });
   cv.addEventListener('contextmenu', e => e.preventDefault());
 }
 /* «Dove posso forare?» nel 3D: tocchi un muro, le fasce rosse e il punto libero compaiono sulla parete */
@@ -2513,33 +2539,158 @@ function walkTo(x, z) {
   joy.addEventListener('pointerup', end); joy.addEventListener('pointercancel', end);
   const KEYS = new Set(['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
   window.addEventListener('keydown', e => {
-    const k = e.key.toLowerCase(); if (!KEYS.has(k) || cam.mode !== 'inside' || S.view !== '3d' || e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key.toLowerCase(); if (!KEYS.has(k) || cam.mode !== 'inside' || S.giro || S.view !== '3d' || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target && e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return;
     e.preventDefault(); walk.keys.add(k); walkGo();
   });
   window.addEventListener('keyup', e => walk.keys.delete(e.key.toLowerCase()));
+  // nel giro: frecce per cambiare stanza, spazio per Avvia/Pausa, Esc per uscire
+  window.addEventListener('keydown', e => {
+    if (!S.giro || S.view !== '3d' || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target && e.target.closest && e.target.closest('input,textarea,select,[contenteditable],button')) { if (e.key !== 'Escape') return; }
+    const k = e.key;
+    if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown') { e.preventDefault(); giroAuto(false); giroGo(giro.i + 1); }
+    else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp') { e.preventDefault(); giroAuto(false); giroGo(giro.i - 1); }
+    else if (k === ' ') { e.preventDefault(); giroAuto(!giro.auto); }
+    else if (k === 'Escape') { e.preventDefault(); giroStop(); }
+  });
   window.addEventListener('blur', () => walk.keys.clear());
 })();
 function enterRoom(id) {
   const r = roomById(id); if (!r || !T.ok) return;
+  if (S.giro) giroStop(true);
   cam.mode = 'inside';
   if (isPoly(r)) { const [lx, ly] = labelPt(r); cam.pos.set(lx, 160, ly); cam.yaw = 0; }
   else if (r.w >= r.h) { cam.pos.set(r.x + Math.min(40, r.w * .12), 160, r.y + r.h / 2); cam.yaw = Math.PI / 2; }
   else { cam.pos.set(r.x + r.w / 2, 160, r.y + r.h - Math.min(40, r.h * .12)); cam.yaw = 0; }
   cam.pitch = -.12; cam.fov = 72; T.dirty = true; update3DTools(); render3D();
 }
-function exitInside() { cam.mode = 'orbit'; roomSel.value = ''; T.dirty = true; update3DTools(); render3D(); }
+function exitInside() { if (S.giro) { giroStop(); return; } cam.mode = 'orbit'; roomSel.value = ''; T.dirty = true; update3DTools(); render3D(); }
+/* giro della casa: una vista per stanza, Avanti/Indietro, scorrere col dito, frecce; passaggio animato */
+const GIRO = { dur: 1000, auto: 4000, inset: 35, eye: 160 };
+const giro = { i: 0, anim: 0, auto: 0, autoT: 0 };
+// vista automatica: dall'angolo da cui si vede più stanza, guardando verso l'angolo opposto
+function giroAutoView(r) {
+  const pts = isPoly(r) ? r.pts : [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]];
+  const [cx, cy] = labelPt(r), asp = T.camera && T.camera.aspect > 0 ? T.camera.aspect : 1.5;
+  // fov verticale tale che in orizzontale si vedano circa 95°, entro 60-95 (telefono in verticale: 95, il massimo)
+  const fov = clamp(2 * Math.atan(Math.tan(95 / 2 * Math.PI / 180) / asp) * 180 / Math.PI, 60, 95);
+  if (T.dirty) rebuild3D();
+  const objs = [T.wallsG, ...T.items.values()].filter(Boolean), ray = new THREE.Raycaster();
+  let best = null;
+  pts.forEach((q, i) => {
+    // arretro di 35 cm da entrambi i muri (meno se la stanza è stretta); forma libera: verso il centro
+    let x, z;
+    if (isPoly(r)) { const dx = cx - q[0], dy = cy - q[1], d = Math.hypot(dx, dy) || 1, k = Math.min(GIRO.inset * 1.4, d * .4); x = q[0] + dx / d * k; z = q[1] + dy / d * k; }
+    else { x = q[0] + Math.sign(cx - q[0]) * Math.min(GIRO.inset, r.w * .3); z = q[1] + Math.sign(cy - q[1]) * Math.min(GIRO.inset, r.h * .3); }
+    if (isPoly(r) && !inPoly(r.pts, x, z)) return;
+    // un mobile alto proprio lì: angolo scartato
+    if (P().arredi.some(it => !OPENINGS.has(it.t) && it.t !== 'muro' && !ELEC.has(it.t) && it.t !== 'idraulico' && it.t !== 'traccia' && (it.h || 0) > 100 && Math.hypot(it.x - x, it.y - z) < Math.max(it.w, it.d) / 2 + 15)) return;
+    // guardo verso il punto più lontano della stanza
+    let far = null, fd = 0; for (const o of pts) { const dd = Math.hypot(o[0] - x, o[1] - z); if (dd > fd) { fd = dd; far = o; } }
+    const tx = (far[0] + cx) / 2, tz = (far[1] + cy) / 2, len = Math.hypot(tx - x, tz - z) || 1;
+    ray.set(new THREE.Vector3(x, 150, z), new THREE.Vector3((tx - x) / len, 0, (tz - z) / len)); ray.far = 5000;
+    const h = objs.length ? ray.intersectObjects(objs, true)[0] : null;
+    // vicino a una porta l'anta aperta copre mezza vista: meglio un altro angolo
+    const door = P().arredi.some(it => (it.t === 'porta' || it.t === 'portafinestra') && Math.hypot(it.x - x, it.y - z) < it.w + 20);
+    const seen = Math.min(h ? h.distance : fd, fd) * (door ? .45 : 1) + i * .01;
+    if (!best || seen > best.seen) best = { seen, x, z, yaw: Math.atan2(tx - x, -(tz - z)) };
+  });
+  if (!best) { best = { x: cx, z: cy, yaw: 0 }; }
+  return { x: best.x, z: best.z, yaw: best.yaw, pitch: -.14, fov: Math.round(fov) };
+}
+// vista salvata dalla persona (relativa alla stanza, così segue la stanza se la sposti); se non è più dentro, quella automatica
+function giroView(r) {
+  const g = r.giro;
+  if (g) { const x = r.x + g.dx, z = r.y + g.dz; if (roomAt(x, z) === r) return { x, z, yaw: g.yaw, pitch: g.pitch, fov: g.fov, saved: true }; }
+  return giroAutoView(r);
+}
+function giroRooms() { return P().stanze; }
+function giroStart(i) {
+  if (!T.ok || !giroRooms().length) { toast('Aggiungi almeno una stanza per fare il giro'); return; }
+  if (S.drill3d) setDrill3D(false);
+  if (S.sel) select(null);
+  walk.to = null; walk.joy = null; walk.keys.clear();
+  S.giro = true; cam.mode = 'inside'; T.dirty = true;
+  // sul telefono il pannello si abbassa, così la stanza si vede grande; all'uscita torna com'era
+  giro.coll = S.collapsed === false && window.innerWidth < 860; if (giro.coll) { setCollapsed(true); resize3D(); }
+  update3DTools(); giroGo(i || 0, true);
+}
+function giroGo(i, jump) {
+  const rs = giroRooms(); if (!S.giro || !rs.length) return;
+  i = (i + rs.length) % rs.length; giro.i = i; const r = rs[i]; roomSel.value = r.id;
+  if (T.dirty) rebuild3D();
+  const v = giroView(r);
+  cancelAnimationFrame(giro.anim); giro.anim = 0;
+  if (jump || reduceMotion || !cam.pos) {
+    cam.pos.set(v.x, GIRO.eye, v.z); cam.yaw = v.yaw; cam.pitch = v.pitch; cam.fov = v.fov; giroFade(0); giroUI(); render3D(); giroAutoNext(); return;
+  }
+  const a = { x: cam.pos.x, z: cam.pos.z, yaw: cam.yaw, pitch: cam.pitch, fov: cam.fov };
+  let dyaw = ((v.yaw - a.yaw) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
+  // se tra le due viste c'è un muro, a metà strada lo schermo si schiarisce un attimo
+  let wall = false; const dl = Math.hypot(v.x - a.x, v.z - a.z);
+  if (T.wallsG && dl > 1) { const ray = new THREE.Raycaster(new THREE.Vector3(a.x, 150, a.z), new THREE.Vector3((v.x - a.x) / dl, 0, (v.z - a.z) / dl), 0, dl); wall = ray.intersectObject(T.wallsG, true).length > 0; }
+  const t0 = performance.now(); giroUI();
+  const step = now => {
+    const t = Math.min(1, (now - t0) / GIRO.dur), e = t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    cam.pos.set(a.x + (v.x - a.x) * e, GIRO.eye, a.z + (v.z - a.z) * e);
+    cam.yaw = a.yaw + dyaw * e; cam.pitch = a.pitch + (v.pitch - a.pitch) * e; cam.fov = a.fov + (v.fov - a.fov) * e;
+    giroFade(wall ? Math.max(0, 1 - Math.abs(t - .5) / .25) * .85 : 0);
+    applyCam(); T.renderer.render(T.scene, T.camera);
+    if (t < 1 && S.giro && S.view === '3d') giro.anim = requestAnimationFrame(step); else { giro.anim = 0; giroFade(0); giroAutoNext(); }
+  };
+  giro.anim = requestAnimationFrame(step);
+}
+function giroFade(o) { const f = $('#giroFade'); if (f) f.style.opacity = String(o); }
+function giroAutoNext() {
+  clearTimeout(giro.autoT); if (!giro.auto || !S.giro) return;
+  giro.autoT = setTimeout(() => { if (!giro.auto || !S.giro) return; if (giro.i >= giroRooms().length - 1) { giroAuto(false); toast('Fine del giro'); return; } giroGo(giro.i + 1); }, GIRO.auto);
+}
+function giroAuto(on) { giro.auto = !!on; clearTimeout(giro.autoT); giroUI(); if (on) { if (giro.i >= giroRooms().length - 1) giroGo(0); else giroAutoNext(); } }
+function giroStop(keepInside) {
+  if (!S.giro) return;
+  S.giro = false; giroAuto(false); cancelAnimationFrame(giro.anim); giro.anim = 0; giroFade(0);
+  if (!keepInside) { cam.mode = 'orbit'; roomSel.value = ''; T.dirty = true; }
+  if (giro.coll && S.collapsed) setCollapsed(false); giro.coll = false;
+  update3DTools(); render3D();
+}
+// «Salva questa vista»: la vista di adesso diventa quella della stanza nel giro (si annulla con ↶)
+function giroSave() {
+  if (cam.mode !== 'inside') return;
+  const r = roomAt(cam.pos.x, cam.pos.z); if (!r) { toast('Mettiti dentro una stanza per salvare la vista'); return; }
+  r.giro = { dx: Math.round(cam.pos.x - r.x), dz: Math.round(cam.pos.z - r.y), yaw: +cam.yaw.toFixed(3), pitch: +cam.pitch.toFixed(3), fov: Math.round(cam.fov) };
+  changed({ rebuild: false }); giroUI(); toast('Vista di «' + r.nome + '» salvata per il giro. Per annullare usa ↶');
+}
+function giroReset() {
+  const r = giroRooms()[giro.i]; if (!r || !r.giro) return;
+  delete r.giro; changed({ rebuild: false }); toast('Torna la vista automatica per «' + r.nome + '»'); giroGo(giro.i);
+}
+function giroUI() {
+  const bar = $('#giroBar'); if (!bar) return;
+  const on = !!S.giro && S.view === '3d'; bar.hidden = !on; if (!on) return;
+  const rs = giroRooms(), r = rs[giro.i]; if (!r) return;
+  bar.innerHTML = `<div class="giro-row"><button class="giro-nav" data-act="giroPrev" aria-label="Stanza precedente"${rs.length < 2 ? ' disabled' : ''}>‹</button>`
+    + `<div class="giro-mid"><b>${esc(r.nome)}</b><small>${giro.i + 1} di ${rs.length}${r.giro ? ' · vista salvata' : ''}</small>`
+    + `<div class="giro-dots">${rs.map((q, k) => `<button data-act="giroTo" data-i="${k}" aria-label="${esc(q.nome)}"${k === giro.i ? ' aria-current="true"' : ''}></button>`).join('')}</div></div>`
+    + `<button class="giro-nav" data-act="giroNext" aria-label="Stanza successiva"${rs.length < 2 ? ' disabled' : ''}>›</button></div>`
+    + `<div class="row-btns giro-btns"><button class="btn sm${giro.auto ? ' primary' : ''}" data-act="giroAuto" aria-pressed="${!!giro.auto}">${giro.auto ? 'Pausa' : 'Avvia'}</button>`
+    + `<button class="btn sm" data-act="giroWalk">Cammina qui</button>`
+    + (r.giro ? `<button class="btn sm" data-act="giroReset">Vista automatica</button>` : '')
+    + `<button class="btn sm" data-act="giroExit">Esci</button></div>`;
+}
+
 function update3DTools() {
-  const inside = cam.mode === 'inside';
+  const inside = cam.mode === 'inside', gi = !!S.giro;
+  $('#btnGiro').hidden = gi || !P().stanze.length; $('#btnGiro').setAttribute('aria-pressed', String(gi));
   $('#btnWalls').hidden = inside; $('#btnWalls').setAttribute('aria-pressed', String(S.walls === 'high'));
-  $('#btnTop').hidden = !inside; $('#btnFrame').hidden = inside; $('#joy').hidden = !inside || S.view !== '3d';
+  $('#btnTop').hidden = !inside || gi; $('#btnGiroSave').hidden = !inside || gi; $('#btnFrame').hidden = inside; $('#joy').hidden = !inside || gi || S.view !== '3d';
   const bf = $('#btnFase'), att = P().fase === 'attuale'; bf.hidden = !P().arredi.some(i => i.st); bf.textContent = att ? 'Stato attuale' : 'Progetto finito'; bf.setAttribute('aria-pressed', String(att));
   $('#btnDrill').setAttribute('aria-pressed', String(!!S.drill3d)); renderFasi();
   const bfl = $('#btnFlusso'); bfl.hidden = !P().arredi.some(i => ELEC.has(i.t) && vis(i)); bfl.setAttribute('aria-pressed', String(!!S.flusso));
   const cur = roomSel.value;
   roomSel.innerHTML = `<option value="">${inside ? 'Cambia stanza…' : 'Entra in…'}</option>` + P().stanze.map(r => `<option value="${r.id}">${esc(r.nome)}</option>`).join('');
   if (cur && roomById(cur)) roomSel.value = cur;
-  hint3d.hidden = S.view !== '3d' || !!S.drill3d; hint3d.classList.toggle('joyon', inside);
+  hint3d.hidden = S.view !== '3d' || !!S.drill3d || gi; hint3d.classList.toggle('joyon', inside); giroUI();
   hint3d.textContent = inside ? 'Trascina per guardarti intorno · cerchio per camminare · tocca il pavimento per andarci' : 'Un dito ruota · due dita zoom e spostamento · tocca un mobile per selezionarlo, poi trascinalo';
 }
 async function shot() {
@@ -2565,7 +2716,7 @@ function setView(v) {
     cv.hidden = false; glfail.hidden = true; resize3D();
     if (!T.framed) { frame3D(); T.framed = true; }
     T.dirty = true; update3DTools(); render3D();
-  } else { cv.hidden = true; glfail.hidden = true; hint3d.hidden = true; $('#joy').hidden = true; if (S.drill3d) { S.drill3d = false; T.drill = null; drillMsg(); } if (S.fasiOpen) { S.fasiOpen = false; renderFasi(); } requestDraw(); }
+  } else { if (S.giro) { S.giro = false; giroAuto(false); cancelAnimationFrame(giro.anim); giro.anim = 0; giroFade(0); } $('#giroBar').hidden = true; cv.hidden = true; glfail.hidden = true; hint3d.hidden = true; $('#joy').hidden = true; if (S.drill3d) { S.drill3d = false; T.drill = null; drillMsg(); } if (S.fasiOpen) { S.fasiOpen = false; renderFasi(); } requestDraw(); }
   updateScaleBar(); updateEmpty();
 }
 
@@ -2973,6 +3124,15 @@ document.getElementById('app').addEventListener('click', e => {
     case 'muroSt': if (sel && sel.k === 'item' && sel.o.t === 'muro') { const v = b.dataset.v; if (v) sel.o.st = v; else delete sel.o.st; changed(); renderPanel(true); if (S.view === '3d') update3DTools(); } break;
     case 'docFix': startCalib(); if (S.collapsed === false && window.innerWidth < 860) setCollapsed(true); break;
     case 'exitInside': exitInside(); break;
+    case 'giro': giroStart(cam.mode === 'inside' ? Math.max(0, P().stanze.findIndex(r => r.id === roomSel.value)) : 0); break;
+    case 'giroNext': giroAuto(false); giroGo(giro.i + 1); break;
+    case 'giroPrev': giroAuto(false); giroGo(giro.i - 1); break;
+    case 'giroTo': giroAuto(false); giroGo(+b.dataset.i); break;
+    case 'giroAuto': giroAuto(!giro.auto); break;
+    case 'giroWalk': giroStop(true); toast('Cammina: cerchio, tasti W A S D o tocca il pavimento. «Salva vista» per usarla nel giro'); break;
+    case 'giroReset': giroReset(); break;
+    case 'giroSave': giroSave(); break;
+    case 'giroExit': giroStop(); break;
     case 'frame': frame3D(); break;
     case 'flusso': setFlusso(!S.flusso); break;
     case 'drill3d': setDrill3D(!S.drill3d); break;
@@ -2980,7 +3140,7 @@ document.getElementById('app').addEventListener('click', e => {
     case 'faseMuro': setFaseMuro(b.dataset.v); break;
   }
 });
-roomSel.addEventListener('change', () => { if (roomSel.value) enterRoom(roomSel.value); });
+roomSel.addEventListener('change', () => { if (!roomSel.value) return; if (S.giro) { giroAuto(false); giroGo(P().stanze.findIndex(r => r.id === roomSel.value)); } else enterRoom(roomSel.value); });
 function updElecBtns() { document.querySelectorAll('.liv-btn').forEach(b => b.setAttribute('aria-pressed', String(!!S.livOpen))); }
 function renderLiv() {
   const pop = $('#livPop'); updElecBtns();
@@ -3884,7 +4044,7 @@ function traceBuild(r, j, tw) {
 // la misura giusta ingrandisce o rimpicciolisce tutto quello che è stato ricalcato
 function scaleAll(f) {
   const p = P(), sc = v => Math.round(v * f * 10) / 10;
-  for (const r of p.stanze) { r.x = sc(r.x); r.y = sc(r.y); r.w = sc(r.w); r.h = sc(r.h); if (r.pts) r.pts = r.pts.map(q => [sc(q[0]), sc(q[1])]); }
+  for (const r of p.stanze) { r.x = sc(r.x); r.y = sc(r.y); r.w = sc(r.w); r.h = sc(r.h); if (r.pts) r.pts = r.pts.map(q => [sc(q[0]), sc(q[1])]); if (r.giro) { r.giro.dx = sc(r.giro.dx); r.giro.dz = sc(r.giro.dz); } }
   for (const it of p.arredi) {
     it.x = sc(it.x); it.y = sc(it.y);
     if (it.t === 'muro') { it.w = sc(it.w); it.d = Math.max(4, sc(it.d)); }
@@ -4051,6 +4211,7 @@ document.addEventListener('keydown', e => {
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); travel(e.shiftKey ? 1 : -1); return; }
   if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); travel(1); return; }
+  if (S.giro && S.view === '3d' && /^(Arrow|Page|Escape$)/.test(e.key)) return; // nel giro le frecce cambiano stanza
   const sel = selected();
   if (!sel) { if (e.key === 'Escape' && S.metroOn) setMetro(false); return; }
   if (e.key === 'Escape') { if (S.metroOn) setMetro(false); else select(null); return; }
