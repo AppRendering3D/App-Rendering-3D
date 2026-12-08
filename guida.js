@@ -28,6 +28,7 @@
         '<ul><li><b>Pianta</b>: trascina lo sfondo per spostarti, due dita per ingrandire.</li>' +
         '<li><b>3D</b>: un dito ruota, due dita ingrandiscono. <b>Entra in…</b> ti mette dentro una stanza ad altezza occhi.</li>' +
         '<li><b>Camminare dentro casa</b>: dopo <b>Entra in…</b> trascina il cerchio <b>Cammina</b> (sul computer i tasti W A S D, le frecce per girarti) oppure tocca il pavimento dove vuoi andare. Passi dalle porte, i muri ti fermano.</li>' +
+        '<li><b>Giro</b> (nel 3D): visiti la casa stanza per stanza, ognuna vista da un angolo da cui si vede quasi tutta. Cambi stanza con <b>‹ ›</b>, scorrendo col dito a destra o a sinistra, o con le frecce sul computer. <b>Avvia</b> fa il giro da solo. <b>Cammina qui</b> ti lascia libero in quella stanza: se ti piace un’inquadratura premi <b>Salva vista</b> e il giro userà quella (si annulla con la freccia indietro).</li>' +
         '<li><b>Metro</b>: tocchi due punti e leggi la misura. Si aggancia ad angoli, muri, prese e mobili.</li>' +
         '<li><b>Livelli</b>: scegli cosa vedere (arredamento, elettricista, idraulico, prima di forare).</li>' +
         '<li>Le frecce in alto annullano o ripristinano l’ultima modifica.</li></ul>' +
