@@ -2572,10 +2572,19 @@ const giro = { i: 0, anim: 0, auto: 0, autoT: 0 };
 // vista automatica: dall'angolo da cui si vede più stanza, guardando verso l'angolo opposto
 function giroAutoView(r) {
   const pts = isPoly(r) ? r.pts : [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]];
+  // stanza stretta (corridoio): a metà del lato corto, guardando per il lungo; il lato più lontano dalle porte
+  if (!isPoly(r) && Math.min(r.w, r.h) < 150) {
+    const long = r.w >= r.h, k = Math.min(GIRO.inset, (long ? r.w : r.h) * .15);
+    const c = long ? [[r.x + k, r.y + r.h / 2, Math.PI / 2], [r.x + r.w - k, r.y + r.h / 2, -Math.PI / 2]] : [[r.x + r.w / 2, r.y + k, Math.PI], [r.x + r.w / 2, r.y + r.h - k, 0]];
+    const dd = q => Math.min(1e9, ...P().arredi.filter(it => it.t === 'porta' || it.t === 'portafinestra').map(it => Math.hypot(it.x - q[0], it.y - q[1])));
+    const b = dd(c[0]) >= dd(c[1]) ? c[0] : c[1], a = T.camera && T.camera.aspect > 0 ? T.camera.aspect : 1.5;
+    return { x: b[0], z: b[1], yaw: b[2], pitch: -.12, fov: Math.round(clamp(2 * Math.atan(Math.tan(80 / 2 * Math.PI / 180) / a) * 180 / Math.PI, 55, 95)) };
+  }
   const [cx, cy] = labelPt(r), asp = T.camera && T.camera.aspect > 0 ? T.camera.aspect : 1.5;
   // fov verticale tale che in orizzontale si vedano circa 95°, entro 60-95 (telefono in verticale: 95, il massimo)
   const fov = clamp(2 * Math.atan(Math.tan(95 / 2 * Math.PI / 180) / asp) * 180 / Math.PI, 60, 95);
   if (T.dirty) rebuild3D();
+  T.scene.updateMatrixWorld(true); // i raggi usano le posizioni vere anche subito dopo aver ricostruito la scena
   const objs = [T.wallsG, ...T.items.values()].filter(Boolean), ray = new THREE.Raycaster();
   let best = null;
   pts.forEach((q, i) => {
@@ -2589,12 +2598,18 @@ function giroAutoView(r) {
     // guardo verso il punto più lontano della stanza
     let far = null, fd = 0; for (const o of pts) { const dd = Math.hypot(o[0] - x, o[1] - z); if (dd > fd) { fd = dd; far = o; } }
     const tx = (far[0] + cx) / 2, tz = (far[1] + cy) / 2, len = Math.hypot(tx - x, tz - z) || 1;
-    ray.set(new THREE.Vector3(x, 150, z), new THREE.Vector3((tx - x) / len, 0, (tz - z) / len)); ray.far = 5000;
-    const h = objs.length ? ray.intersectObjects(objs, true)[0] : null;
-    // vicino a una porta l'anta aperta copre mezza vista: meglio un altro angolo
-    const door = P().arredi.some(it => (it.t === 'porta' || it.t === 'portafinestra') && Math.hypot(it.x - x, it.y - z) < it.w + 20);
-    const seen = Math.min(h ? h.distance : fd, fd) * (door ? .45 : 1) + i * .01;
-    if (!best || seen > best.seen) best = { seen, x, z, yaw: Math.atan2(tx - x, -(tz - z)) };
+    // quanta stanza si vede: un ventaglio di raggi a 150 cm (muri, mobili, ante delle porte), media delle distanze libere
+    const yaw0 = Math.atan2(tx - x, -(tz - z));
+    const fan = yw => { let sum = 0, n = 0; for (let a = -.75; a <= .76; a += .15) {
+      const yy = yw + a; ray.set(new THREE.Vector3(x, 150, z), new THREE.Vector3(Math.sin(yy), 0, -Math.cos(yy))); ray.far = 3000;
+      const h = objs.length ? ray.intersectObjects(objs, true)[0] : null; let o = h && h.object; while (o && !o.userData.id && o.parent) o = o.parent;
+      const it = o && o.userData.id ? itemById(o.userData.id) : null, anta = it && (it.t === 'porta' || it.t === 'portafinestra'); // un'anta aperta davanti conta poco
+      sum += Math.min(h ? h.distance : fd, fd) * (anta ? .3 : 1); n++; } return sum / n; };
+    // poi giro un po' lo sguardo (fino a 23°) verso dove si vede di più: un'anta o un armadio sul bordo escono dall'inquadratura
+    let yaw = yaw0, seen = fan(yaw0);
+    for (const d of [-.4, -.25, -.12, .12, .25, .4]) { const v = fan(yaw0 + d); if (v > seen * 1.01) { seen = v; yaw = yaw0 + d; } }
+    seen += i * .01;
+    if (!best || seen > best.seen) best = { seen, x, z, yaw };
   });
   if (!best) { best = { x: cx, z: cy, yaw: 0 }; }
   return { x: best.x, z: best.z, yaw: best.yaw, pitch: -.14, fov: Math.round(fov) };
@@ -2629,7 +2644,7 @@ function giroGo(i, jump) {
   let dyaw = ((v.yaw - a.yaw) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
   // se tra le due viste c'è un muro, a metà strada lo schermo si schiarisce un attimo
   let wall = false; const dl = Math.hypot(v.x - a.x, v.z - a.z);
-  if (T.wallsG && dl > 1) { const ray = new THREE.Raycaster(new THREE.Vector3(a.x, 150, a.z), new THREE.Vector3((v.x - a.x) / dl, 0, (v.z - a.z) / dl), 0, dl); wall = ray.intersectObject(T.wallsG, true).length > 0; }
+  if (T.wallsG && dl > 1) { T.scene.updateMatrixWorld(true); const ray = new THREE.Raycaster(new THREE.Vector3(a.x, 150, a.z), new THREE.Vector3((v.x - a.x) / dl, 0, (v.z - a.z) / dl), 0, dl); wall = ray.intersectObject(T.wallsG, true).length > 0; }
   const t0 = performance.now(); giroUI();
   const step = now => {
     const t = Math.min(1, (now - t0) / GIRO.dur), e = t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
@@ -2667,7 +2682,7 @@ function giroReset() {
 }
 function giroUI() {
   const bar = $('#giroBar'); if (!bar) return;
-  const on = !!S.giro && S.view === '3d'; bar.hidden = !on; if (!on) return;
+  const on = !!S.giro && S.view === '3d' && !S.drill3d; bar.hidden = !on; if (!on) return; // con «Dove forare?» acceso la barra si toglie, torna con «Fine»
   const rs = giroRooms(), r = rs[giro.i]; if (!r) return;
   bar.innerHTML = `<div class="giro-row"><button class="giro-nav" data-act="giroPrev" aria-label="Stanza precedente"${rs.length < 2 ? ' disabled' : ''}>‹</button>`
     + `<div class="giro-mid"><b>${esc(r.nome)}</b><small>${giro.i + 1} di ${rs.length}${r.giro ? ' · vista salvata' : ''}</small>`
@@ -2716,7 +2731,7 @@ function setView(v) {
     cv.hidden = false; glfail.hidden = true; resize3D();
     if (!T.framed) { frame3D(); T.framed = true; }
     T.dirty = true; update3DTools(); render3D();
-  } else { if (S.giro) { S.giro = false; giroAuto(false); cancelAnimationFrame(giro.anim); giro.anim = 0; giroFade(0); } $('#giroBar').hidden = true; cv.hidden = true; glfail.hidden = true; hint3d.hidden = true; $('#joy').hidden = true; if (S.drill3d) { S.drill3d = false; T.drill = null; drillMsg(); } if (S.fasiOpen) { S.fasiOpen = false; renderFasi(); } requestDraw(); }
+  } else { if (S.giro) giroStop(); $('#giroBar').hidden = true; cv.hidden = true; glfail.hidden = true; hint3d.hidden = true; $('#joy').hidden = true; if (S.drill3d) { S.drill3d = false; T.drill = null; drillMsg(); } if (S.fasiOpen) { S.fasiOpen = false; renderFasi(); } requestDraw(); }
   updateScaleBar(); updateEmpty();
 }
 
