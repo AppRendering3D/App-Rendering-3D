@@ -2593,8 +2593,8 @@ function giroAutoView(r) {
     if (isPoly(r)) { const dx = cx - q[0], dy = cy - q[1], d = Math.hypot(dx, dy) || 1, k = Math.min(GIRO.inset * 1.4, d * .4); x = q[0] + dx / d * k; z = q[1] + dy / d * k; }
     else { x = q[0] + Math.sign(cx - q[0]) * Math.min(GIRO.inset, r.w * .3); z = q[1] + Math.sign(cy - q[1]) * Math.min(GIRO.inset, r.h * .3); }
     if (isPoly(r) && !inPoly(r.pts, x, z)) return;
-    // un mobile alto proprio lì: angolo scartato
-    if (P().arredi.some(it => !OPENINGS.has(it.t) && it.t !== 'muro' && !ELEC.has(it.t) && it.t !== 'idraulico' && it.t !== 'traccia' && (it.h || 0) > 100 && Math.hypot(it.x - x, it.y - z) < Math.max(it.w, it.d) / 2 + 15)) return;
+    // sopra un mobile (anche basso) o a meno di 30 cm: angolo scartato
+    if (P().arredi.some(it => !OPENINGS.has(it.t) && it.t !== 'muro' && !ELEC.has(it.t) && it.t !== 'idraulico' && it.t !== 'traccia' && it.t !== 'tappeto' && Math.hypot(it.x - x, it.y - z) < Math.max(it.w, it.d) / 2 + 30)) return;
     // guardo verso il punto più lontano della stanza
     let far = null, fd = 0; for (const o of pts) { const dd = Math.hypot(o[0] - x, o[1] - z); if (dd > fd) { fd = dd; far = o; } }
     const tx = (far[0] + cx) / 2, tz = (far[1] + cy) / 2, len = Math.hypot(tx - x, tz - z) || 1;
@@ -2673,7 +2673,8 @@ function giroStop(keepInside) {
 function giroSave() {
   if (cam.mode !== 'inside') return;
   const r = roomAt(cam.pos.x, cam.pos.z); if (!r) { toast('Mettiti dentro una stanza per salvare la vista'); return; }
-  r.giro = { dx: Math.round(cam.pos.x - r.x), dz: Math.round(cam.pos.z - r.y), yaw: +cam.yaw.toFixed(3), pitch: +cam.pitch.toFixed(3), fov: Math.round(cam.fov) };
+  const yw = ((cam.yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  r.giro = { dx: Math.round(cam.pos.x - r.x), dz: Math.round(cam.pos.z - r.y), yaw: +yw.toFixed(3), pitch: +cam.pitch.toFixed(3), fov: Math.round(cam.fov) };
   changed({ rebuild: false }); giroUI(); toast('Vista di «' + r.nome + '» salvata per il giro. Per annullare usa ↶');
 }
 function giroReset() {
